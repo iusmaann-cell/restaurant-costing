@@ -1,0 +1,93 @@
+// Restaurant Costing — Phase 1 data model
+//
+// - Ingredients are a SHARED catalog across all restaurants.
+// - Prices are PER RESTAURANT and append-only: every price entry is a new
+//   IngredientPrice row with an effective date. The "current" price is the
+//   latest row, so history is never lost.
+// - Units are stored as short codes (g, kg, ml, l, pcs, dozen, lb, oz);
+//   conversion rules live in src/lib/units.ts.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Restaurant {
+  id                String            @id @default(cuid())
+  name              String            @unique
+  code              String?           @unique
+  city              String?
+  address           String?
+  currency          String            @default("PKR")
+  gstPercent        Decimal           @default(0) @db.Decimal(5, 2)
+  targetFoodCostPct Decimal           @default(30) @db.Decimal(5, 2)
+  active            Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  prices            IngredientPrice[]
+}
+
+model Supplier {
+  id        String            @id @default(cuid())
+  name      String            @unique
+  phone     String?
+  notes     String?
+  active    Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  prices    IngredientPrice[]
+}
+
+model Ingredient {
+  id           String            @id @default(cuid())
+  name         String            @unique
+  code         String?           @unique
+  category     String?
+  // What you buy: e.g. "Bag" of 25 kg -> purchaseUnit=Bag, packSize=25, packUnit=kg
+  purchaseUnit String            @default("Pack")
+  packSize     Decimal           @db.Decimal(14, 4)
+  packUnit     String
+  // What recipes use: must be the same kind (weight/volume/count) as packUnit
+  recipeUnit   String
+  // Usable share after cleaning/trimming/cooking loss, e.g. 70 for chicken
+  yieldPct     Decimal           @default(100) @db.Decimal(5, 2)
+  notes        String?
+  active       Boolean           @default(true)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  prices       IngredientPrice[]
+
+  @@index([category])
+}
+
+model IngredientPrice {
+  id            String     @id @default(cuid())
+  restaurantId  String
+  ingredientId  String
+  supplierId    String?
+  // Price for ONE purchase unit (one bag / one pack), in the restaurant's currency
+  price         Decimal    @db.Decimal(14, 2)
+  effectiveDate DateTime   @db.Date
+  notes         String?
+  source        String     @default("manual") // manual | import
+  createdAt     DateTime   @default(now())
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  ingredient    Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  supplier      Supplier?  @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, ingredientId, effectiveDate(sort: Desc), createdAt(sort: Desc)])
+  @@index([ingredientId])
+}
+
+model ImportLog {
+  id        String   @id @default(cuid())
+  kind      String // ingredients | prices
+  fileName  String
+  created   Int      @default(0)
+  updated   Int      @default(0)
+  createdAt DateTime @default(now())
+}

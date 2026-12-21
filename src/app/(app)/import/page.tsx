@@ -1,0 +1,31 @@
+import { db } from "@/lib/db";
+import { PageHeader } from "@/components/PageHeader";
+import { ImportWizard } from "@/components/ImportWizard";
+import { activeRestaurants } from "@/lib/queries";
+import { date } from "@/lib/format";
+
+export default async function ImportPage() {
+  const [restaurants, logs] = await Promise.all([
+    activeRestaurants(),
+    db.importLog.findMany({ orderBy: { createdAt: "desc" }, take: 10 }),
+  ]);
+  return (
+    <>
+      <PageHeader title="Bulk upload" subtitle="Download a template, fill it in Excel, then upload it. You see every row checked before anything is saved." />
+      <ImportWizard restaurants={restaurants.map((r) => ({ id: r.id, name: r.name }))} />
+      {logs.length > 0 && (
+        <section className="card mt-6 overflow-x-auto">
+          <h2 className="mb-3 font-semibold">Recent uploads</h2>
+          <table className="table">
+            <thead><tr><th>Date</th><th>Type</th><th>File</th><th className="num">Added</th><th className="num">Updated</th></tr></thead>
+            <tbody>
+              {logs.map((l) => (
+                <tr key={l.id}><td>{date(l.createdAt)}</td><td className="capitalize">{l.kind}</td><td>{l.fileName}</td><td className="num">{l.created}</td><td className="num">{l.updated}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,121 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { db } from "@/lib/db";
+import { PageHeader } from "@/components/PageHeader";
+import { PriceForm } from "@/components/PriceForm";
+import { DeletePriceButton } from "@/components/DeletePriceButton";
+import { Change } from "@/components/Change";
+import { costFor } from "@/lib/prices";
+import { pctChange } from "@/lib/costing";
+import { date, isoDate, money, num, unitMoney } from "@/lib/format";
+import { convert } from "@/lib/units";
+
+export default async function IngredientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restaurant?: string }> }) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const ing = await db.ingredient.findUnique({
+    where: { id },
+    include: {
+      prices: {
+        orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }],
+        include: { restaurant: true, supplier: true },
+      },
+    },
+  });
+  if (!ing) notFound();
+  const [restaurants, suppliers] = await Promise.all([
+    db.restaurant.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    db.supplier.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+  ]);
+
+  // Group history by restaurant (already sorted newest first).
+  const byRestaurant = new Map<string, typeof ing.prices>();
+  for (const p of ing.prices) {
+    const list = byRestaurant.get(p.restaurantId) ?? [];
+    list.push(p);
+    byRestaurant.set(p.restaurantId, list);
+  }
+  const perPack = convert(Number(ing.packSize), ing.packUnit, ing.recipeUnit);
+
+  return (
+    <>
+      <PageHeader
+        title={ing.name}
+        subtitle={
+          <>
+            {ing.category ?? "Uncategorised"} · {ing.purchaseUnit} of {num(Number(ing.packSize), 4)} {ing.packUnit} = {num(perPack, 4)} {ing.recipeUnit} · yield {num(Number(ing.yieldPct))}%
+            {!ing.active && " · inactive"}
+          </>
+        }
+        actions={<Link href={`/ingredients/${ing.id}/edit`} className="btn-secondary">Edit ingredient</Link>}
+      />
+
+      <section className="card mb-6">
+        <h2 className="mb-3 font-semibold">Current price by restaurant</h2>
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Restaurant</th><th className="num">Price per {ing.purchaseUnit}</th><th className="num">Per {ing.recipeUnit}</th><th className="num">Per usable {ing.recipeUnit}</th><th className="num">Change</th><th>Since</th><th>Supplier</th></tr></thead>
+            <tbody>
+              {restaurants.map((r) => {
+                const hist = byRestaurant.get(r.id) ?? [];
+                const latest = hist[0];
+                const c = latest ? costFor(Number(latest.price), ing) : null;
+                return (
+                  <tr key={r.id}>
+                    <td className="font-medium">{r.name}</td>
+                    <td className="num">{latest ? money(Number(latest.price), r.currency) : <span className="text-amber-700">No price</span>}</td>
+                    <td className="num">{c ? unitMoney(c.costPerRecipeUnit, r.currency) : "—"}</td>
+                    <td className="num">{c ? unitMoney(c.effectiveCostPerRecipeUnit, r.currency) : "—"}</td>
+                    <td className="num"><Change pct={latest && hist[1] ? pctChange(Number(latest.price), Number(hist[1].price)) : null} /></td>
+                    <td>{latest ? date(latest.effectiveDate) : "—"}</td>
+                    <td>{latest?.supplier?.name ?? "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {restaurants.length > 0 && (
+        <section className="card mb-6">
+          <h2 className="mb-3 font-semibold">Enter a new price</h2>
+          <PriceForm
+            ingredientId={ing.id}
+            purchaseUnit={ing.purchaseUnit}
+            restaurants={restaurants.map((r) => ({ id: r.id, name: r.name, currency: r.currency }))}
+            suppliers={suppliers.map((s) => ({ id: s.id, name: s.name }))}
+            defaultRestaurantId={sp.restaurant}
+            today={isoDate(new Date())}
+          />
+        </section>
+      )}
+
+      <section className="card overflow-x-auto">
+        <h2 className="mb-3 font-semibold">Price history</h2>
+        <table className="table">
+          <thead><tr><th>Date</th><th>Restaurant</th><th className="num">Price</th><th className="num">Change</th><th>Supplier</th><th>Source</th><th>Note</th><th></th></tr></thead>
+          <tbody>
+            {ing.prices.map((p) => {
+              const hist = byRestaurant.get(p.restaurantId)!;
+              const prev = hist[hist.indexOf(p) + 1];
+              return (
+                <tr key={p.id}>
+                  <td className="whitespace-nowrap">{date(p.effectiveDate)}</td>
+                  <td>{p.restaurant.name}</td>
+                  <td className="num">{money(Number(p.price), p.restaurant.currency)}</td>
+                  <td className="num"><Change pct={prev ? pctChange(Number(p.price), Number(prev.price)) : null} /></td>
+                  <td>{p.supplier?.name ?? "—"}</td>
+                  <td className="text-stone-500">{p.source}</td>
+                  <td className="text-stone-500">{p.notes ?? ""}</td>
+                  <td className="text-right"><DeletePriceButton id={p.id} /></td>
+                </tr>
+              );
+            })}
+            {ing.prices.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-stone-500">No prices yet.</td></tr>}
+          </tbody>
+        </table>
+      </section>
+    </>
+  );
+}
