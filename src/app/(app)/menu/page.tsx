@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
 import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { CostCell } from "@/components/CostCell";
-import { loadCosting } from "@/lib/recipe-data";
+import { loadCosting, toCostLines } from "@/lib/recipe-data";
 import { menuCategories, pickRestaurant } from "@/lib/queries";
 import { currentMenuPrices } from "@/lib/pricing-data";
 import { foodCostPct, netPrice } from "@/lib/pricing";
@@ -32,7 +32,7 @@ export default async function MenuPage({ searchParams }: { searchParams: SP }) {
   const menuPrices = selected ? await currentMenuPrices(selected.id) : new Map();
   const rows = items.map((m) => ({
     m,
-    r: coster.costLines(m.lines.map((l) => ({ ingredientId: l.ingredientId, prepId: l.componentPrepId, quantity: Number(l.quantity), unit: l.unit }))),
+    r: coster.costLines(toCostLines(m.lines)),
   }));
   const incomplete = rows.filter((x) => !x.r.complete || x.m.lines.length === 0).length;
 
@@ -45,6 +45,7 @@ export default async function MenuPage({ searchParams }: { searchParams: SP }) {
           <>
             {selected && <a href={`/api/export/menu-costs?restaurant=${selected.id}`} className="btn-secondary">Export costs</a>}
             <Link href="/import?kind=recipes" className="btn-secondary">Bulk upload</Link>
+            <Link href="/menu/new?kind=combo" className="btn-secondary">Add combo / deal</Link>
             <Link href="/menu/new" className="btn">Add menu item</Link>
           </>
         }
@@ -70,7 +71,7 @@ export default async function MenuPage({ searchParams }: { searchParams: SP }) {
               const top = [...r.lines].filter((l) => l.cost != null).sort((a, b) => b.cost! - a.cost!)[0];
               return (
                 <tr key={m.id} className={m.active ? "" : "text-stone-400"}>
-                  <td><Link href={`/menu/${m.id}${selected ? `?restaurant=${selected.id}` : ""}`} className="link font-medium">{m.name}</Link>{m.code && <span className="ml-2 text-xs text-stone-400">{m.code}</span>}</td>
+                  <td><Link href={`/menu/${m.id}${selected ? `?restaurant=${selected.id}` : ""}`} className="link font-medium">{m.name}</Link>{m.code && <span className="ml-2 text-xs text-stone-400">{m.code}</span>}{m.kind === "combo" && <span className="ml-2 rounded bg-sky-50 px-1.5 py-0.5 text-xs text-sky-700">deal</span>}</td>
                   <td>{m.category ?? "—"}</td>
                   <td className="num">{m.lines.length || <span className="text-amber-700">no recipe</span>}</td>
                   <td className="num">{m._count.restaurants}</td>

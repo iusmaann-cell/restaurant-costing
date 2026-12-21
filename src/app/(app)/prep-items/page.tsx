@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { CostCell } from "@/components/CostCell";
-import { loadCosting } from "@/lib/recipe-data";
+import { loadCosting, toCostLines } from "@/lib/recipe-data";
 import { pickRestaurant } from "@/lib/queries";
 import { num, unitMoney } from "@/lib/format";
 import { UNITS } from "@/lib/units";
@@ -40,7 +40,7 @@ export default async function PrepItemsPage({ searchParams }: { searchParams: Pr
           <thead><tr><th>Prep item</th><th>Category</th><th className="num">Batch makes</th><th className="num">Lines</th><th className="num">Batch cost</th><th className="num">Cost per unit</th></tr></thead>
           <tbody>
             {list.map((p) => {
-              const r = coster.costLines(p.lines.map((l) => ({ ingredientId: l.ingredientId, prepId: l.componentPrepId, quantity: Number(l.quantity), unit: l.unit })));
+              const r = coster.costLines(toCostLines(p.lines));
               const c = coster.prepCost(p.id);
               const yu = UNITS[p.yieldUnit as keyof typeof UNITS];
               return (

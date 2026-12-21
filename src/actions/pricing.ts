@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { requireRestaurant, requireRole } from "@/lib/auth";
 import { createPriceDecisions } from "@/lib/pricing-data";
 
 const saveSchema = z.object({
@@ -16,6 +17,7 @@ const saveSchema = z.object({
 export async function saveMenuPrices(input: unknown): Promise<{ error?: string; saved?: number }> {
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  await requireRestaurant("manager", parsed.data.restaurantId);
   const restaurant = await db.restaurant.findUnique({ where: { id: parsed.data.restaurantId } });
   if (!restaurant) return { error: "Restaurant not found" };
   try {
@@ -30,6 +32,8 @@ export async function saveMenuPrices(input: unknown): Promise<{ error?: string; 
 }
 
 export async function deleteMenuPrice(id: string) {
+  const existing = await db.menuPrice.findUniqueOrThrow({ where: { id } });
+  await requireRestaurant("manager", existing.restaurantId);
   const p = await db.menuPrice.delete({ where: { id } });
   revalidatePath(`/menu/${p.menuItemId}`);
   revalidatePath("/pricing");
@@ -41,6 +45,7 @@ const targetsSchema = z.object({
 });
 
 export async function saveCategoryTargets(input: unknown): Promise<{ error?: string; ok?: boolean }> {
+  await requireRole("owner");
   const parsed = targetsSchema.safeParse(input);
   if (!parsed.success) return { error: "Targets must be between 1 and 100" };
   const { restaurantId, targets } = parsed.data;

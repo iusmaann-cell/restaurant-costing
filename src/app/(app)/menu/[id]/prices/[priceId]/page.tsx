@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
-import { loadCosting } from "@/lib/recipe-data";
+import { loadCosting, toCostLines } from "@/lib/recipe-data";
 import { costFor, currentPrices } from "@/lib/prices";
 import type { Snapshot } from "@/lib/pricing-data";
 import { date, money, num, unitMoney } from "@/lib/format";
@@ -22,7 +22,7 @@ export default async function SnapshotPage({ params }: { params: Promise<{ id: s
     currentPrices(p.restaurantId),
     db.ingredient.findMany({ where: { id: { in: snap.ingredients.map((i) => i.id) } } }),
   ]);
-  const now = coster.costLines(p.menuItem.lines.map((l) => ({ ingredientId: l.ingredientId, prepId: l.componentPrepId, quantity: Number(l.quantity), unit: l.unit })));
+  const now = coster.costLines(toCostLines(p.menuItem.lines));
   const ingNow = new Map(ings.map((i) => [i.id, { price: prices.get(i.id)?.price ?? null, eff: costFor(prices.get(i.id)?.price, i)?.effectiveCostPerRecipeUnit ?? null }]));
 
   return (

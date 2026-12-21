@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
+import { canUseRestaurant } from "@/lib/auth";
 import { addHelpSheet, addSheet, workbookResponse } from "@/lib/excel";
 import { currentPrices } from "@/lib/prices";
 import { UNIT_CODES } from "@/lib/units";
@@ -182,8 +183,34 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     return workbookResponse(wb, filled ? `recipes-${today}.xlsx` : "recipes-template.xlsx");
   }
 
+  if (kind === "sales") {
+    const restaurantId = new URL(req.url).searchParams.get("restaurant");
+    const items = await db.menuItem.findMany({
+      where: { active: true, ...(restaurantId ? { restaurants: { some: { restaurantId } } } : {}) },
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+    });
+    addSheet(
+      wb,
+      "Sales",
+      [
+        { header: "Menu Item*", key: "name", width: 32 },
+        { header: "Code", key: "code", width: 10, note: "Optional. Matched first if given" },
+        { header: "Category", key: "category", width: 16, note: "For reference only" },
+        { header: "Qty Sold*", key: "qty", width: 11, note: "Number sold in the period. Blank or 0 = none sold" },
+      ],
+      items.map((m) => ({ name: m.name, code: m.code, category: m.category })),
+    );
+    addHelpSheet(wb, [
+      "Sales upload (for menu engineering)",
+      "Fill Qty Sold for each menu item for one period, e.g. one month, from your POS report. Then upload on Menu engineering.",
+      "Items are matched by Code if given, otherwise by name. Rows for unknown items are reported so you can fix them.",
+    ]);
+    return workbookResponse(wb, `sales-template-${today}.xlsx`);
+  }
+
   if (kind === "menu-prices") {
     const restaurantId = new URL(req.url).searchParams.get("restaurant");
+    if (restaurantId && !(await canUseRestaurant("manager", restaurantId))) return new Response("Forbidden", { status: 403 });
     const restaurant = restaurantId ? await db.restaurant.findUnique({ where: { id: restaurantId } }) : null;
     if (!restaurant) return new Response("Choose a restaurant", { status: 400 });
     const { rows, settings } = await loadPricing(restaurant);

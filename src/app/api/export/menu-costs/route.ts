@@ -1,7 +1,8 @@
 import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
+import { canUseRestaurant } from "@/lib/auth";
 import { addSheet, workbookResponse } from "@/lib/excel";
-import { loadCosting } from "@/lib/recipe-data";
+import { loadCosting, toCostLines } from "@/lib/recipe-data";
 import { UNITS } from "@/lib/units";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 /** Cost sheet for one restaurant: menu item costs, a line-by-line breakdown, and prep item costs. */
 export async function GET(req: Request) {
   const restaurantId = new URL(req.url).searchParams.get("restaurant");
+  if (restaurantId && !(await canUseRestaurant("manager", restaurantId))) return new Response("Forbidden", { status: 403 });
   const restaurant = restaurantId ? await db.restaurant.findUnique({ where: { id: restaurantId } }) : null;
   if (!restaurant) return new Response("Choose a restaurant", { status: 400 });
   const [{ coster, preps }, menus] = await Promise.all([
@@ -19,8 +21,7 @@ export async function GET(req: Request) {
       orderBy: [{ category: "asc" }, { name: "asc" }],
     }),
   ]);
-  const toLines = (ls: { ingredientId: string | null; componentPrepId: string | null; quantity: unknown; unit: string }[]) =>
-    ls.map((l) => ({ ingredientId: l.ingredientId, prepId: l.componentPrepId, quantity: Number(l.quantity), unit: l.unit }));
+  const toLines = toCostLines;
   const results = menus.map((m) => ({ m, r: coster.costLines(toLines(m.lines)) }));
 
   const wb = new ExcelJS.Workbook();

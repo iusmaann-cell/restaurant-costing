@@ -37,6 +37,8 @@ model Restaurant {
   menuItems         MenuItemRestaurant[]
   categoryTargets   CategoryTarget[]
   menuPrices        MenuPrice[]
+  salesPeriods      SalesPeriod[]
+  users             UserRestaurant[]
 }
 
 model Supplier {
@@ -145,12 +147,18 @@ model MenuItem {
   description String?
   // Optional per-item target, overrides the category and restaurant targets
   targetFoodCostPct Decimal?       @db.Decimal(5, 2)
+  // "item" or "combo" (a bundle of other menu items)
+  kind        String               @default("item")
   active      Boolean              @default(true)
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
-  lines       RecipeLine[]
+  lines       RecipeLine[]         @relation("MenuLines")
+  packaging   RecipeLine[]         @relation("PackagingLines")
+  usedIn      RecipeLine[]         @relation("MenuComponent")
   restaurants MenuItemRestaurant[]
   prices      MenuPrice[]
+  modifierGroups MenuItemModifierGroup[]
+  sales       SalesLine[]
 
   @@index([category])
 }
@@ -167,25 +175,37 @@ model MenuItemRestaurant {
 
 // One line of a recipe. Owner is EITHER a menu item OR a prep item; the
 // component is EITHER an ingredient OR a prep item.
+// Owner is ONE of: a menu item's recipe, a prep item's batch, a modifier
+// option's extra recipe, or a menu item's takeaway/delivery packaging.
+// Component is ONE of: an ingredient, a prep item, or a menu item (combos).
 model RecipeLine {
-  id              String      @id @default(cuid())
-  menuItemId      String?
-  prepItemId      String?
-  ingredientId    String?
-  componentPrepId String?
-  quantity        Decimal     @db.Decimal(14, 4)
-  unit            String
-  notes           String?
-  sortOrder       Int         @default(0)
-  menuItem        MenuItem?   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
-  prepItem        PrepItem?   @relation("PrepLines", fields: [prepItemId], references: [id], onDelete: Cascade)
-  ingredient      Ingredient? @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
-  componentPrep   PrepItem?   @relation("PrepComponent", fields: [componentPrepId], references: [id], onDelete: Restrict)
+  id                  String          @id @default(cuid())
+  menuItemId          String?
+  prepItemId          String?
+  modifierOptionId    String?
+  packagingMenuItemId String?
+  ingredientId        String?
+  componentPrepId     String?
+  componentMenuItemId String?
+  quantity            Decimal         @db.Decimal(14, 4)
+  unit                String
+  notes               String?
+  sortOrder           Int             @default(0)
+  menuItem            MenuItem?       @relation("MenuLines", fields: [menuItemId], references: [id], onDelete: Cascade)
+  prepItem            PrepItem?       @relation("PrepLines", fields: [prepItemId], references: [id], onDelete: Cascade)
+  modifierOption      ModifierOption? @relation(fields: [modifierOptionId], references: [id], onDelete: Cascade)
+  packagingMenuItem   MenuItem?       @relation("PackagingLines", fields: [packagingMenuItemId], references: [id], onDelete: Cascade)
+  ingredient          Ingredient?     @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  componentPrep       PrepItem?       @relation("PrepComponent", fields: [componentPrepId], references: [id], onDelete: Restrict)
+  componentMenuItem   MenuItem?       @relation("MenuComponent", fields: [componentMenuItemId], references: [id], onDelete: Restrict)
 
   @@index([menuItemId])
   @@index([prepItemId])
+  @@index([modifierOptionId])
+  @@index([packagingMenuItemId])
   @@index([ingredientId])
   @@index([componentPrepId])
+  @@index([componentMenuItemId])
 }
 
 // ---------------------------------------------------------------- Phase 3
@@ -225,4 +245,103 @@ model MenuPrice {
 
   @@index([restaurantId, menuItemId, effectiveDate(sort: Desc), createdAt(sort: Desc)])
   @@index([menuItemId])
+}
+
+// ---------------------------------------------------------------- Phase 4
+
+// A choice shown with a menu item: Size, Add-ons, Spice level...
+model ModifierGroup {
+  id        String                  @id @default(cuid())
+  name      String                  @unique
+  minSelect Int                     @default(0)
+  maxSelect Int                     @default(1)
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+  options   ModifierOption[]
+  menuItems MenuItemModifierGroup[]
+}
+
+// One option of a group. Its recipe lines are ADDED to the item's recipe
+// when chosen; priceDelta is what it adds to the menu price.
+model ModifierOption {
+  id         String        @id @default(cuid())
+  groupId    String
+  name       String
+  priceDelta Decimal       @default(0) @db.Decimal(14, 2)
+  sortOrder  Int           @default(0)
+  group      ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  lines      RecipeLine[]
+
+  @@unique([groupId, name])
+}
+
+model MenuItemModifierGroup {
+  menuItemId String
+  groupId    String
+  menuItem   MenuItem      @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  group      ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([menuItemId, groupId])
+}
+
+// Where the item is sold: dine-in, takeaway, Foodpanda... Channel price =
+// menu price + markup %; commission % is taken from the channel price.
+model Channel {
+  id             String   @id @default(cuid())
+  name           String   @unique
+  markupPct      Decimal  @default(0) @db.Decimal(6, 2)
+  commissionPct  Decimal  @default(0) @db.Decimal(6, 2)
+  usesPackaging  Boolean  @default(false)
+  sortOrder      Int      @default(0)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+}
+
+// ---------------------------------------------------------------- Phase 5
+
+// Sales quantities for menu engineering, per restaurant and period.
+model SalesPeriod {
+  id           String      @id @default(cuid())
+  restaurantId String
+  name         String
+  startDate    DateTime    @db.Date
+  endDate      DateTime    @db.Date
+  createdAt    DateTime    @default(now())
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  lines        SalesLine[]
+
+  @@index([restaurantId])
+}
+
+model SalesLine {
+  periodId   String
+  menuItemId String
+  quantity   Decimal     @db.Decimal(14, 2)
+  period     SalesPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  menuItem   MenuItem    @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@id([periodId, menuItemId])
+}
+
+// App users. role: owner | manager | pricer. Managers and price-entry users
+// only see the restaurants linked to them.
+model User {
+  id           String           @id @default(cuid())
+  username     String           @unique
+  name         String
+  passwordHash String
+  role         String
+  active       Boolean          @default(true)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  restaurants  UserRestaurant[]
+}
+
+model UserRestaurant {
+  userId       String
+  restaurantId String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@id([userId, restaurantId])
 }

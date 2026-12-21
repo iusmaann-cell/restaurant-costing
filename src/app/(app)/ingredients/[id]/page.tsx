@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { activeRestaurants } from "@/lib/queries";
 import { PageHeader } from "@/components/PageHeader";
 import { PriceForm } from "@/components/PriceForm";
 import { DeletePriceButton } from "@/components/DeletePriceButton";
@@ -26,7 +27,7 @@ export default async function IngredientPage({ params, searchParams }: { params:
   });
   if (!ing) notFound();
   const [restaurants, suppliers] = await Promise.all([
-    db.restaurant.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    activeRestaurants(),
     db.supplier.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
   ]);
 

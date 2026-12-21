@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { requireRole } from "@/lib/auth";
 import { dbError, decimal, firstError, optionalText, requiredText } from "@/lib/forms";
 import type { FormState } from "./types";
 
@@ -22,6 +23,7 @@ const schema = z.object({
 });
 
 export async function saveRestaurant(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireRole("owner");
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstError(parsed.error) };
   const data = { ...parsed.data, code: parsed.data.code?.toUpperCase() ?? null };

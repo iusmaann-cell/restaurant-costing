@@ -29,7 +29,6 @@ export default async function PrepPage({ params, searchParams }: { params: Promi
         actions={d.restaurants.length > 1 && <Suspense><RestaurantPicker restaurants={d.restaurants} selectedId={d.selected?.id} /></Suspense>}
       />
       <RecipeEditor
-        key={prep.updatedAt.toISOString()}
         kind="prep"
         initial={{
           id: prep.id, name: prep.name, code: prep.code ?? "", category: prep.category ?? "", notes: prep.notes ?? "", active: prep.active,

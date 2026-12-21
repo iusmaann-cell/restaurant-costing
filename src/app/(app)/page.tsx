@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { activeRestaurants } from "@/lib/queries";
 import { PageHeader } from "@/components/PageHeader";
 import { Change } from "@/components/Change";
 import { pctChange } from "@/lib/costing";
@@ -17,7 +18,7 @@ export default async function Dashboard() {
       take: 15,
       include: { ingredient: true, restaurant: true },
     }),
-    db.restaurant.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    activeRestaurants(),
   ]);
 
   // How many active ingredients still have no price, per restaurant.
@@ -56,7 +57,7 @@ export default async function Dashboard() {
   const empty = restaurantCount === 0 || ingredientCount === 0 || menuCount === 0;
   return (
     <>
-      <PageHeader title="Dashboard" />
+      <PageHeader title="Dashboard" actions={<><Link href="/alerts" className="btn-secondary">Alerts</Link><Link href="/what-if" className="btn-secondary">What-if</Link></>} />
       {empty && (
         <div className="card mb-6 space-y-2 border-emerald-200 bg-emerald-50">
           <h2 className="font-semibold">Getting started</h2>

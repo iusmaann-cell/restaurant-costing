@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { requireRole } from "@/lib/auth";
 import { dbError, firstError, optionalText, requiredText } from "@/lib/forms";
 import type { FormState } from "./types";
 
@@ -14,6 +15,7 @@ const schema = z.object({
 });
 
 export async function saveSupplier(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireRole("manager");
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstError(parsed.error) };
   const data = { ...parsed.data, phone: parsed.data.phone ?? null, notes: parsed.data.notes ?? null };

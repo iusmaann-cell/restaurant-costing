@@ -4,12 +4,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { requireRestaurant, requireRole } from "@/lib/auth";
 import { dbError, decimal, firstError, optionalText } from "@/lib/forms";
 import { ingredientSchema } from "@/lib/ingredient-schema";
 import { toDateOnly } from "@/lib/prices";
 import type { FormState } from "./types";
 
 export async function saveIngredient(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireRole("manager");
   const raw = Object.fromEntries(formData);
   const parsed = ingredientSchema.safeParse(raw);
   if (!parsed.success) return { error: firstError(parsed.error) };
@@ -47,6 +49,7 @@ export async function addPrice(_prev: FormState, formData: FormData): Promise<Fo
   const parsed = priceSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstError(parsed.error) };
   const p = parsed.data;
+  await requireRestaurant("pricer", p.restaurantId);
   let effectiveDate: Date;
   try {
     effectiveDate = toDateOnly(p.effectiveDate);
@@ -69,6 +72,8 @@ export async function addPrice(_prev: FormState, formData: FormData): Promise<Fo
 }
 
 export async function deletePrice(priceId: string) {
+  const existing = await db.ingredientPrice.findUniqueOrThrow({ where: { id: priceId } });
+  await requireRestaurant("manager", existing.restaurantId);
   const p = await db.ingredientPrice.delete({ where: { id: priceId } });
   revalidatePath(`/ingredients/${p.ingredientId}`);
   revalidatePath("/prices");
@@ -82,6 +87,7 @@ export async function saveBulkPrices(input: {
   rows: BulkPriceRow[];
 }): Promise<{ error?: string; saved?: number }> {
   if (!input.restaurantId) return { error: "Choose a restaurant" };
+  await requireRestaurant("pricer", input.restaurantId);
   let effectiveDate: Date;
   try {
     effectiveDate = toDateOnly(input.effectiveDate);

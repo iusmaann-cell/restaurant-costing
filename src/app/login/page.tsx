@@ -13,8 +13,12 @@ export default function LoginPage() {
           <p className="hint mt-1">Sign in to continue</p>
         </div>
         <div>
+          <label className="label" htmlFor="username">Username</label>
+          <input id="username" name="username" className="input" placeholder="admin" autoComplete="username" autoFocus />
+        </div>
+        <div>
           <label className="label" htmlFor="password">Password</label>
-          <input id="password" name="password" type="password" className="input" autoFocus required />
+          <input id="password" name="password" type="password" className="input" autoComplete="current-password" required />
         </div>
         {state?.error && <p className="text-sm text-red-700">{state.error}</p>}
         <button className="btn w-full" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>

@@ -1,14 +1,12 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteMenuItem, deletePrepItem, saveMenuItem, savePrepItem } from "@/actions/recipes";
-import { lineCost, unitsForComponent } from "@/lib/recipe-cost";
 import type { ComponentOption } from "@/lib/recipe-data";
-import { canConvert, UNIT_CODES, UNITS } from "@/lib/units";
+import { UNIT_CODES, UNITS } from "@/lib/units";
 import { money, num, unitMoney } from "@/lib/format";
-
-type Line = { key: string; componentKey: string; search: string; quantity: string; unit: string; notes: string };
+import { RecipeLinesTable, useRecipeLines } from "./RecipeLines";
 
 export type RecipeEditorInitial = {
   id?: string;
@@ -24,12 +22,10 @@ export type RecipeEditorInitial = {
   pieceUnit?: string;
   restaurantIds?: string[];
   targetFoodCostPct?: string;
+  menuKind?: "item" | "combo";
+  modifierGroupIds?: string[];
   lines: { componentKey: string; quantity: number; unit: string; notes: string | null }[];
 };
-
-let seq = 0;
-const newKey = () => `l${++seq}`;
-const label = (o: ComponentOption) => (o.kind === "prep" ? `${o.name} (prep)` : o.name);
 
 export function RecipeEditor(props: {
   kind: "prep" | "menu";
@@ -37,15 +33,13 @@ export function RecipeEditor(props: {
   options: ComponentOption[];
   categories: string[];
   restaurants: { id: string; name: string }[];
+  modifierGroups?: { id: string; name: string; options: string }[];
   costContext: { restaurantName: string | null; currency: string };
 }) {
   const router = useRouter();
   const { kind, initial, options } = props;
-  const byKey = useMemo(() => new Map(options.map((o) => [`${o.kind === "prep" ? "p" : "i"}:${o.id}`, o])), [options]);
-  const byLabel = useMemo(() => new Map(options.map((o) => [label(o).toLowerCase(), o])), [options]);
-  // A prep item can't use itself.
-  const selectable = options.filter((o) => o.active && !(kind === "prep" && o.kind === "prep" && o.id === initial.id));
-
+  // Menu items can only be used inside other menu items (combos), never themselves.
+  const selectable = options.filter((o) => o.active && o.id !== initial.id && !(kind === "prep" && o.kind === "menu"));
   const [name, setName] = useState(initial.name);
   const [code, setCode] = useState(initial.code);
   const [category, setCategory] = useState(initial.category);
@@ -57,55 +51,24 @@ export function RecipeEditor(props: {
   const [pieceQty, setPieceQty] = useState(initial.pieceQty ?? "");
   const [pieceUnit, setPieceUnit] = useState(initial.pieceUnit ?? "g");
   const [target, setTarget] = useState(initial.targetFoodCostPct ?? "");
+  const [menuKind, setMenuKind] = useState<"item" | "combo">(initial.menuKind ?? "item");
+  const [groupIds, setGroupIds] = useState<string[]>(initial.modifierGroupIds ?? []);
   const [restaurantIds, setRestaurantIds] = useState<string[]>(initial.restaurantIds ?? props.restaurants.map((r) => r.id));
-  const [lines, setLines] = useState<Line[]>(() =>
-    initial.lines.map((l) => {
-      const o = byKey.get(l.componentKey);
-      return { key: newKey(), componentKey: l.componentKey, search: o ? label(o) : "", quantity: String(l.quantity), unit: l.unit, notes: l.notes ?? "" };
-    }),
-  );
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, start] = useTransition();
   const cur = props.costContext.currency;
 
-  function update(key: string, patch: Partial<Line>) {
-    setSaved(false);
-    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  }
-  function pickComponent(key: string, text: string) {
-    const o = byLabel.get(text.trim().toLowerCase());
-    setLines((ls) =>
-      ls.map((l) => {
-        if (l.key !== key) return l;
-        if (!o) return { ...l, search: text, componentKey: "" };
-        const ck = `${o.kind === "prep" ? "p" : "i"}:${o.id}`;
-        const keepUnit = !!l.quantity && canConvert(l.unit, o.unit, o.conv);
-        return { ...l, search: label(o), componentKey: ck, unit: keepUnit ? l.unit : o.defaultUnit };
-      }),
-    );
-    setSaved(false);
-  }
-
-  const computed = lines.map((l) => {
-    const o = byKey.get(l.componentKey);
-    const q = Number(l.quantity.replace(/,/g, ""));
-    return { line: l, option: o, qty: q, ...lineCost(o, q, l.unit) };
-  });
-  const total = computed.reduce((s, c) => s + (c.cost ?? 0), 0);
-  const missing = [...new Set(computed.flatMap((c) => c.option?.missing ?? []))].sort();
-  const lineErrors = computed.filter((c) => c.line.componentKey && c.error).length;
+  const rl = useRecipeLines(options, initial.lines, () => setSaved(false));
+  const { total, missing, lineErrors } = rl;
   const yieldNum = Number(yieldQty);
   const perYield = kind === "prep" && yieldNum > 0 ? total / yieldNum : null;
 
   function save() {
     setError(null);
-    const bad = lines.find((l) => !l.componentKey);
-    if (bad) return setError(bad.search ? `"${bad.search}" is not an ingredient or prep item. Pick one from the list.` : "One line has nothing selected. Pick an item or remove the line.");
-    const payloadLines = lines.map((l) => {
-      const [t, id] = l.componentKey.split(":");
-      return { ingredientId: t === "i" ? id : null, prepId: t === "p" ? id : null, quantity: Number(l.quantity.replace(/,/g, "")), unit: l.unit, notes: l.notes || null };
-    });
+    const p = rl.payload();
+    if ("error" in p) return setError(p.error);
+    const payloadLines = p.lines;
     start(async () => {
       const res =
         kind === "prep"
@@ -114,7 +77,7 @@ export function RecipeEditor(props: {
               density: Number(density) || 1, pieceQty: pieceQty.trim() ? Number(pieceQty) : null, pieceUnit: pieceQty.trim() ? pieceUnit : null,
             })
           : await saveMenuItem(initial.id ?? null, {
-              name, code, category, description: notes, active, restaurantIds, lines: payloadLines,
+              name, code, category, description: notes, active, restaurantIds, lines: payloadLines, kind: menuKind, modifierGroupIds: groupIds,
               targetFoodCostPct: target.trim() ? Number(target) : null,
             });
       if (res.error) setError(res.error);
@@ -182,10 +145,19 @@ export function RecipeEditor(props: {
             <p className="hint sm:col-span-2 self-end pb-2">Optional conversions, so other recipes can use this prep by ml, g or pieces whatever the batch unit is.</p>
           </>
         )}
-        <div className={kind === "prep" ? "sm:col-span-4" : "sm:col-span-3"}>
+        <div className={kind === "prep" ? "sm:col-span-4" : "sm:col-span-2"}>
           <label className="label">{kind === "prep" ? "Method / notes" : "Description"}</label>
           <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
+        {kind === "menu" && (
+          <div>
+            <label className="label">Type</label>
+            <select className="input" value={menuKind} onChange={(e) => setMenuKind(e.target.value as "item" | "combo")}>
+              <option value="item">Menu item</option>
+              <option value="combo">Combo / deal</option>
+            </select>
+          </div>
+        )}
         {kind === "menu" && (
           <div>
             <label className="label">Target food cost %</label>
@@ -209,6 +181,19 @@ export function RecipeEditor(props: {
             </div>
           </div>
         )}
+        {kind === "menu" && props.modifierGroups && props.modifierGroups.length > 0 && (
+          <div className="sm:col-span-4">
+            <span className="label">Choices offered with this item</span>
+            <div className="flex flex-wrap gap-4">
+              {props.modifierGroups.map((g) => (
+                <label key={g.id} className="flex items-center gap-2 text-sm" title={g.options}>
+                  <input type="checkbox" checked={groupIds.includes(g.id)} onChange={(e) => setGroupIds((ids) => (e.target.checked ? [...ids, g.id] : ids.filter((x) => x !== g.id)))} />
+                  {g.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
         {initial.id && (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
@@ -218,59 +203,12 @@ export function RecipeEditor(props: {
 
       <section className="card p-0">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-5">
-          <h2 className="font-semibold">{kind === "prep" ? "Recipe for one batch" : "Recipe for one serving"}</h2>
+          <h2 className="font-semibold">{kind === "prep" ? "Recipe for one batch" : menuKind === "combo" ? "What's in the combo (menu items, drinks, extras)" : "Recipe for one serving"}</h2>
           <span className="hint">
             {props.costContext.restaurantName ? `Costs use ${props.costContext.restaurantName} prices` : "Add a restaurant and prices to see costs"}
           </span>
         </div>
-        <datalist id="components">{selectable.map((o) => <option key={`${o.kind}${o.id}`} value={label(o)} />)}</datalist>
-        <div className="overflow-x-auto">
-          <table className="table mt-3">
-            <thead>
-              <tr><th className="min-w-64">Ingredient or prep item</th><th className="w-28">Qty</th><th className="w-36">Unit</th><th className="num">Unit cost</th><th className="num">Line cost</th><th className="num">Share</th><th>Note</th><th></th></tr>
-            </thead>
-            <tbody>
-              {computed.map(({ line: l, option: o, cost, error: err }) => {
-                const units: string[] = o ? unitsForComponent(o) : UNIT_CODES;
-                return (
-                  <tr key={l.key}>
-                    <td>
-                      <input
-                        className={`input py-1 ${l.search && !l.componentKey ? "border-amber-500" : ""}`}
-                        list="components"
-                        value={l.search}
-                        placeholder="Type to search…"
-                        onChange={(e) => pickComponent(l.key, e.target.value)}
-                      />
-                      {o?.kind === "prep" && <span className="mt-0.5 block text-xs text-violet-700">Prep item</span>}
-                    </td>
-                    <td><input className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => update(l.key, { quantity: e.target.value })} /></td>
-                    <td>
-                      <select className="input py-1" value={l.unit} onChange={(e) => update(l.key, { unit: e.target.value })}>
-                        {!units.includes(l.unit) && <option value={l.unit}>{l.unit}</option>}
-                        {units.map((u) => <option key={u} value={u}>{u}</option>)}
-                      </select>
-                    </td>
-                    <td className="num whitespace-nowrap text-stone-500">
-                      {o?.costPerUnit != null ? `${unitMoney(o.costPerUnit, cur)} / ${o.unit}` : o && o.missing.length ? <span className="text-amber-700">no price</span> : ""}
-                    </td>
-                    <td className="num whitespace-nowrap">
-                      {err && l.componentKey ? <span className="text-red-700">{err}</span> : cost != null ? money(cost, cur) : "—"}
-                    </td>
-                    <td className="num text-stone-500">{cost != null && total > 0 ? `${((cost / total) * 100).toFixed(0)}%` : ""}</td>
-                    <td><input className="input py-1" value={l.notes} onChange={(e) => update(l.key, { notes: e.target.value })} /></td>
-                    <td><button className="text-sm text-stone-400 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label="Remove line">✕</button></td>
-                  </tr>
-                );
-              })}
-              <tr>
-                <td colSpan={8}>
-                  <button className="btn-secondary" onClick={() => setLines((ls) => [...ls, { key: newKey(), componentKey: "", search: "", quantity: "", unit: "g", notes: "" }])}>+ Add line</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <RecipeLinesTable state={rl} selectable={selectable} currency={cur} listId="components" />
         <div className="flex flex-wrap items-end justify-end gap-8 border-t border-stone-200 bg-stone-50 px-5 py-4">
           {kind === "prep" && (
             <div className="text-right">

@@ -49,6 +49,32 @@ item. Prep items have the same density and piece settings.
 - Price history per item; dashboard list of items above target
 - Excel template/export and upload for menu prices
 
+## Phase 4 features
+
+- Choices (modifier groups): options with a price change and the extra
+  ingredients they use; cost, margin and food cost per option; tick groups on
+  menu items
+- Combos / deals: menu items made of other menu items plus extras; deal value
+  vs buying the items separately; items in a combo can't be deleted
+- Takeaway/delivery packaging per menu item
+- Channels (dine-in, takeaway, delivery apps) with markup %, commission % and
+  packaging; profit per item per channel, the price that keeps the dine-in
+  margin, and an Excel export
+
+## Phase 5 features
+
+- Alerts: food cost above target, channel losses, cost drift of 5%+ since the
+  price was set, ingredient price jumps of 10%+ in 60 days, missing data
+- What-if: simulate ingredient price changes (all, by category, or one item)
+  and see food cost and new suggested prices; nothing is saved
+- Reports: food cost by category plus Excel downloads (menu costs, prices,
+  channel profit, 12-month ingredient price history)
+- Menu engineering: upload sales per period, classify Star / Plowhorse /
+  Puzzle / Dog by popularity (70% rule) and weighted average margin
+- Users and roles: Owner (everything), Manager (recipes, pricing, reports for
+  their restaurants), Price entry (only ingredient prices for their
+  restaurants). Username `admin` + `ADMIN_PASSWORD` is always an owner.
+
 ## Stack
 
 Next.js 15 (App Router, server actions) · PostgreSQL · Prisma 7 (pg driver
@@ -73,7 +99,7 @@ One web service (this repo) plus a PostgreSQL database. Service variables:
 | Variable | Value |
 | --- | --- |
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `ADMIN_PASSWORD` | your login password |
+| `ADMIN_PASSWORD` | password for username `admin` (always an owner) |
 | `AUTH_SECRET` | long random string |
 
 `railway.json` builds with `npm run build` and starts with

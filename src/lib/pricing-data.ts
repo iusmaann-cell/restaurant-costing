@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { loadCosting } from "./recipe-data";
+import { loadCosting, toCostLines } from "./recipe-data";
 import { currentPrices, toDateOnly } from "./prices";
 import { foodCostPct, netPrice, suggestPrice, targetFor, type PriceSettings } from "./pricing";
 import type { RecipeCoster, RecipeResult } from "./recipe-cost";
@@ -29,8 +29,7 @@ export async function currentMenuPrices(restaurantId: string): Promise<Map<strin
   );
 }
 
-const toLines = (ls: { ingredientId: string | null; componentPrepId: string | null; quantity: unknown; unit: string }[]) =>
-  ls.map((l) => ({ ingredientId: l.ingredientId, prepId: l.componentPrepId, quantity: Number(l.quantity), unit: l.unit }));
+const toLines = toCostLines;
 
 export type PricingRow = {
   id: string; name: string; code: string | null; category: string | null;
@@ -42,7 +41,7 @@ export type PricingRow = {
 /** Everything the pricing screen needs for one restaurant. */
 export async function loadPricing(restaurant: Restaurant) {
   const settings = settingsOf(restaurant);
-  const [{ coster }, items, catTargets, current] = await Promise.all([
+  const [costing, items, catTargets, current] = await Promise.all([
     loadCosting(restaurant.id),
     db.menuItem.findMany({
       where: { active: true, restaurants: { some: { restaurantId: restaurant.id } } },
@@ -52,6 +51,7 @@ export async function loadPricing(restaurant: Restaurant) {
     db.categoryTarget.findMany({ where: { restaurantId: restaurant.id } }),
     currentMenuPrices(restaurant.id),
   ]);
+  const { coster } = costing;
   const cats = new Map(catTargets.map((c) => [c.category, Number(c.targetFoodCostPct)]));
   const rows: PricingRow[] = items.map((m) => {
     const r = coster.costLines(toLines(m.lines));
@@ -73,7 +73,7 @@ export async function loadPricing(restaurant: Restaurant) {
         : null,
     };
   });
-  return { settings, rows, categoryTargets: cats, coster, items };
+  return { settings, rows, categoryTargets: cats, coster, items, costing };
 }
 
 export type Snapshot = {

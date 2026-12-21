@@ -16,6 +16,8 @@ export type CostIngredient = {
 export type CostLine = {
   ingredientId?: string | null;
   prepId?: string | null;
+  /** A whole menu item used as a component (combos), always counted in pcs. */
+  menuId?: string | null;
   quantity: number;
   unit: string;
 };
@@ -29,8 +31,10 @@ export type CostPrep = {
   lines: CostLine[];
 };
 
+export type CostMenu = { id: string; name: string; lines: CostLine[] };
+
 export type LineResult = {
-  kind: "ingredient" | "prep";
+  kind: "ingredient" | "prep" | "menu";
   componentId: string;
   name: string;
   quantity: number;
@@ -50,7 +54,7 @@ export type RecipeResult = {
 };
 
 export type ComponentCost = {
-  key: string; // "i:<id>" or "p:<id>"
+  key: string; // "i:<id>", "p:<id>" or "m:<id>"
   name: string;
   /** The unit costs are expressed in (recipe unit / yield unit). */
   unit: string;
@@ -64,12 +68,34 @@ export type ComponentCost = {
 export class RecipeCoster {
   private ingredients: Map<string, CostIngredient>;
   private preps: Map<string, CostPrep>;
+  private menus: Map<string, CostMenu>;
   private memo = new Map<string, ComponentCost>();
   private visiting = new Set<string>();
 
-  constructor(ingredients: Iterable<CostIngredient>, preps: Iterable<CostPrep>) {
+  constructor(ingredients: Iterable<CostIngredient>, preps: Iterable<CostPrep>, menus: Iterable<CostMenu> = []) {
     this.ingredients = new Map([...ingredients].map((i) => [i.id, i]));
     this.preps = new Map([...preps].map((p) => [p.id, p]));
+    this.menus = new Map([...menus].map((m) => [m.id, m]));
+  }
+
+  /** A menu item used inside another (a combo): cost of one serving, per pcs. */
+  menuCost(id: string): ComponentCost {
+    const key = `m:${id}`;
+    const hit = this.memo.get(key);
+    if (hit) return hit;
+    const m = this.menus.get(id);
+    if (!m) return { key, name: "(deleted menu item)", unit: "pcs", costPerUnit: null, conv: {}, missing: [], errors: ["Menu item not found"] };
+    if (this.visiting.has(key)) {
+      return { key, name: m.name, unit: "pcs", costPerUnit: null, conv: {}, missing: [], errors: [`"${m.name}" includes itself`] };
+    }
+    this.visiting.add(key);
+    const r = this.costLines(m.lines);
+    this.visiting.delete(key);
+    const errors = [...r.errors];
+    if (m.lines.length === 0) errors.push(`"${m.name}" has no recipe yet`);
+    const res: ComponentCost = { key, name: m.name, unit: "pcs", costPerUnit: errors.length ? null : r.total, conv: {}, missing: r.missing, errors };
+    this.memo.set(key, res);
+    return res;
   }
 
   ingredientCost(id: string): ComponentCost {
@@ -121,9 +147,10 @@ export class RecipeCoster {
     return res;
   }
 
-  component(line: { ingredientId?: string | null; prepId?: string | null }): ComponentCost {
+  component(line: { ingredientId?: string | null; prepId?: string | null; menuId?: string | null }): ComponentCost {
     if (line.ingredientId) return this.ingredientCost(line.ingredientId);
     if (line.prepId) return this.prepCost(line.prepId);
+    if (line.menuId) return this.menuCost(line.menuId);
     return { key: "", name: "(nothing selected)", unit: "g", costPerUnit: null, conv: {}, missing: [], errors: ["Line has no component"] };
   }
 
@@ -140,8 +167,8 @@ export class RecipeCoster {
       if (cost != null) total += cost;
       if (error) errors.push(`${c.name}: ${error}`);
       out.push({
-        kind: l.ingredientId ? "ingredient" : "prep",
-        componentId: (l.ingredientId ?? l.prepId) || "",
+        kind: l.ingredientId ? "ingredient" : l.prepId ? "prep" : "menu",
+        componentId: (l.ingredientId ?? l.prepId ?? l.menuId) || "",
         name: c.name,
         quantity: l.quantity,
         unit: l.unit,
@@ -161,6 +188,10 @@ export class RecipeCoster {
         seen.add(l.prepId);
         const p = this.preps.get(l.prepId);
         if (p) this.ingredientsUsed(p.lines, acc, seen);
+      } else if (l.menuId && !seen.has(`m:${l.menuId}`)) {
+        seen.add(`m:${l.menuId}`);
+        const m = this.menus.get(l.menuId);
+        if (m) this.ingredientsUsed(m.lines, acc, seen);
       }
     }
     return acc;

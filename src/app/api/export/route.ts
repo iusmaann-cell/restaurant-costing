@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
+import { activeRestaurants } from "@/lib/queries";
 import { addSheet, workbookResponse } from "@/lib/excel";
 import { costFor, currentPrices } from "@/lib/prices";
 import { packLabel } from "@/lib/format";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const [ingredients, restaurants] = await Promise.all([
     db.ingredient.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }),
-    db.restaurant.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    activeRestaurants(),
   ]);
   const wb = new ExcelJS.Workbook();
   addSheet(

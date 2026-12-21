@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { allowedRestaurantIds, getSession } from "./auth";
 
 export async function ingredientCategories(): Promise<string[]> {
   const rows = await db.ingredient.findMany({
@@ -10,8 +11,10 @@ export async function ingredientCategories(): Promise<string[]> {
   return rows.map((r) => r.category!).filter(Boolean);
 }
 
+/** Active restaurants the signed-in user may work with. */
 export async function activeRestaurants() {
-  return db.restaurant.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+  const allowed = await allowedRestaurantIds(await getSession());
+  return db.restaurant.findMany({ where: { active: true, ...(allowed ? { id: { in: allowed } } : {}) }, orderBy: { name: "asc" } });
 }
 
 /** Restaurant from ?restaurant=, or the first active one. */
