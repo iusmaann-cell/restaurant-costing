@@ -20,6 +20,7 @@ export default async function IngredientPage({ params, searchParams }: { params:
         orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }],
         include: { restaurant: true, supplier: true },
       },
+      usedIn: { include: { menuItem: true, prepItem: true } },
     },
   });
   if (!ing) notFound();
@@ -90,6 +91,23 @@ export default async function IngredientPage({ params, searchParams }: { params:
           />
         </section>
       )}
+
+      <section className="card mb-6">
+        <h2 className="mb-2 font-semibold">Used in</h2>
+        {ing.usedIn.length === 0 ? (
+          <p className="text-sm text-stone-500">Not used in any recipe yet.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2 text-sm">
+            {[...new Map(ing.usedIn.map((u) => [u.menuItemId ?? u.prepItemId, u])).values()].map((u) =>
+              u.menuItem ? (
+                <Link key={u.id} href={`/menu/${u.menuItem.id}`} className="rounded border border-stone-200 px-2 py-1 hover:border-emerald-400">{u.menuItem.name}</Link>
+              ) : (
+                <Link key={u.id} href={`/prep-items/${u.prepItem!.id}`} className="rounded border border-violet-200 px-2 py-1 text-violet-800 hover:border-violet-400">{u.prepItem!.name} (prep)</Link>
+              ),
+            )}
+          </div>
+        )}
+      </section>
 
       <section className="card overflow-x-auto">
         <h2 className="mb-3 font-semibold">Price history</h2>

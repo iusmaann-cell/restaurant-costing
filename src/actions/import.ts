@@ -2,27 +2,36 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { readSheet } from "@/lib/excel";
+import { readSheet, readWorkbook, type RawRow } from "@/lib/excel";
 import { applyIngredients, applyPrices, planIngredients, planPrices, type ImportKind, type Preview } from "@/lib/import";
+import { applyRecipes, planRecipes } from "@/lib/import-recipes";
 
 const MAX_ROWS = 5000;
 
 async function load(formData: FormData) {
   const kind = String(formData.get("kind")) as ImportKind;
-  if (kind !== "ingredients" && kind !== "prices") throw new Error("Choose what you are uploading");
+  if (kind !== "ingredients" && kind !== "prices" && kind !== "recipes") throw new Error("Choose what you are uploading");
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) throw new Error("Choose a file to upload");
+  const restaurantId = String(formData.get("restaurantId") ?? "") || undefined;
+  if (kind === "recipes") {
+    if (!/\.xlsx$/i.test(file.name)) throw new Error("Upload the recipes template as an .xlsx file");
+    const sheets = await readWorkbook(await file.arrayBuffer(), file.name);
+    const total = [...sheets.values()].reduce((s, r) => s + r.length, 0);
+    if (total > MAX_ROWS * 3) throw new Error("The file is too large. Split it into smaller parts.");
+    return { kind, file, sheets, rows: [] as RawRow[], restaurantId };
+  }
   if (!/\.(xlsx|csv)$/i.test(file.name)) throw new Error("Upload an .xlsx or .csv file");
   const rows = await readSheet(await file.arrayBuffer(), file.name, kind === "ingredients" ? "Ingredients" : "Prices");
   if (rows.length === 0) throw new Error("The file has no data rows");
   if (rows.length > MAX_ROWS) throw new Error(`Too many rows (${rows.length}). Split the file into parts of ${MAX_ROWS}.`);
-  const restaurantId = String(formData.get("restaurantId") ?? "") || undefined;
-  return { kind, file, rows, restaurantId };
+  return { kind, file, rows, sheets: null, restaurantId };
 }
 
 export async function previewImport(formData: FormData): Promise<{ error?: string; preview?: Preview }> {
   try {
-    const { kind, rows, restaurantId } = await load(formData);
+    const { kind, rows, sheets, restaurantId } = await load(formData);
+    if (kind === "recipes") return { preview: (await planRecipes(sheets!)).preview };
     const plan = kind === "ingredients" ? await planIngredients(rows) : await planPrices(rows, restaurantId);
     return { preview: plan.preview };
   } catch (e) {
@@ -36,16 +45,21 @@ export async function previewImport(formData: FormData): Promise<{ error?: strin
  */
 export async function commitImport(formData: FormData): Promise<{ error?: string; created?: number; updated?: number }> {
   try {
-    const { kind, file, rows, restaurantId } = await load(formData);
+    const { kind, file, rows, sheets, restaurantId } = await load(formData);
     let result: { created: number; updated: number };
+    const fail = (n: number) => ({ error: `Fix the ${n} row(s) with errors first.` });
     if (kind === "ingredients") {
       const plan = await planIngredients(rows);
-      if (plan.preview.counts.error) return { error: `Fix the ${plan.preview.counts.error} row(s) with errors first.` };
+      if (plan.preview.counts.error) return fail(plan.preview.counts.error);
       result = await applyIngredients(plan.ops);
-    } else {
+    } else if (kind === "prices") {
       const plan = await planPrices(rows, restaurantId);
-      if (plan.preview.counts.error) return { error: `Fix the ${plan.preview.counts.error} row(s) with errors first.` };
+      if (plan.preview.counts.error) return fail(plan.preview.counts.error);
       result = await applyPrices(plan);
+    } else {
+      const plan = await planRecipes(sheets!);
+      if (plan.preview.counts.error) return fail(plan.preview.counts.error);
+      result = await applyRecipes(plan);
     }
     await db.importLog.create({ data: { kind, fileName: file.name, ...result } });
     revalidatePath("/", "layout");

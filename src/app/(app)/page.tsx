@@ -6,6 +6,7 @@ import { pctChange } from "@/lib/costing";
 import { date, money } from "@/lib/format";
 
 export default async function Dashboard() {
+  const [menuCount, prepCount] = await Promise.all([db.menuItem.count({ where: { active: true } }), db.prepItem.count({ where: { active: true } })]);
   const [restaurantCount, ingredientCount, supplierCount, recent, restaurants] = await Promise.all([
     db.restaurant.count({ where: { active: true } }),
     db.ingredient.count({ where: { active: true } }),
@@ -40,7 +41,7 @@ export default async function Dashboard() {
     ),
   );
 
-  const empty = restaurantCount === 0 || ingredientCount === 0;
+  const empty = restaurantCount === 0 || ingredientCount === 0 || menuCount === 0;
   return (
     <>
       <PageHeader title="Dashboard" />
@@ -51,10 +52,13 @@ export default async function Dashboard() {
             <li className={restaurantCount ? "text-stone-400 line-through" : ""}><Link href="/restaurants/new" className="link">Add your restaurants</Link></li>
             <li className={ingredientCount ? "text-stone-400 line-through" : ""}>Add ingredients one by one or with the <Link href="/import" className="link">ingredients Excel template</Link></li>
             <li>Enter prices on <Link href="/prices" className="link">Price entry</Link> or upload the prices template</li>
+            <li className={menuCount ? "text-stone-400 line-through" : ""}>Add <Link href="/prep-items" className="link">prep items</Link> and <Link href="/menu" className="link">menu items</Link> with their recipes, or upload the <Link href="/import?kind=recipes" className="link">recipes template</Link></li>
           </ol>
         </div>
       )}
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <Stat label="Menu items" value={menuCount} href="/menu" />
+        <Stat label="Prep items" value={prepCount} href="/prep-items" />
         <Stat label="Restaurants" value={restaurantCount} href="/restaurants" />
         <Stat label="Ingredients" value={ingredientCount} href="/ingredients" />
         <Stat label="Suppliers" value={supplierCount} href="/suppliers" />

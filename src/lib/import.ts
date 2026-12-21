@@ -4,7 +4,7 @@ import { ingredientSchema, type IngredientInput } from "./ingredient-schema";
 import { pctChange } from "./costing";
 import { currentPrices, toDateOnly } from "./prices";
 
-export type ImportKind = "ingredients" | "prices";
+export type ImportKind = "ingredients" | "prices" | "recipes";
 export type RowStatus = "new" | "update" | "unchanged" | "skip" | "error";
 
 export type PreviewRow = {

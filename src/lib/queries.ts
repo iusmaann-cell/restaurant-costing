@@ -20,3 +20,13 @@ export async function pickRestaurant(id: string | undefined) {
   const selected = restaurants.find((r) => r.id === id) ?? restaurants[0] ?? null;
   return { restaurants, selected };
 }
+
+export async function prepCategories(): Promise<string[]> {
+  const rows = await db.prepItem.findMany({ where: { category: { not: null } }, distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } });
+  return rows.map((r) => r.category!);
+}
+
+export async function menuCategories(): Promise<string[]> {
+  const rows = await db.menuItem.findMany({ where: { category: { not: null } }, distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } });
+  return rows.map((r) => r.category!);
+}

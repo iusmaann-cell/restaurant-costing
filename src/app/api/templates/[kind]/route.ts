@@ -88,5 +88,84 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     return workbookResponse(wb, `prices-template${slug}.xlsx`);
   }
 
+  if (kind === "recipes") {
+    const filled = new URL(req.url).searchParams.get("filled") === "1";
+    const [preps, menus, restaurantCount] = await Promise.all([
+      filled ? db.prepItem.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }], include: { lines: { orderBy: { sortOrder: "asc" }, include: { ingredient: true, componentPrep: true } } } }) : [],
+      filled ? db.menuItem.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }], include: { restaurants: { include: { restaurant: true } }, lines: { orderBy: { sortOrder: "asc" }, include: { ingredient: true, componentPrep: true } } } }) : [],
+      db.restaurant.count({ where: { active: true } }),
+    ]);
+    addSheet(
+      wb,
+      "Prep Items",
+      [
+        { header: "Name*", key: "name", width: 28 },
+        { header: "Code", key: "code", width: 12 },
+        { header: "Category", key: "category", width: 16 },
+        { header: "Yield Qty*", key: "yieldQty", width: 11, note: "How much ONE batch makes" },
+        { header: "Yield Unit*", key: "yieldUnit", width: 11, note: `One of: ${UNIT_LIST}` },
+        { header: "Notes", key: "notes", width: 36 },
+      ],
+      preps.map((p) => ({ name: p.name, code: p.code, category: p.category, yieldQty: Number(p.yieldQty), yieldUnit: p.yieldUnit, notes: p.notes })),
+    );
+    addSheet(
+      wb,
+      "Menu Items",
+      [
+        { header: "Name*", key: "name", width: 30 },
+        { header: "Code", key: "code", width: 12 },
+        { header: "Category", key: "category", width: 16 },
+        { header: "Restaurants", key: "restaurants", width: 26, note: "Restaurant names or codes separated by commas, or All. Blank = All for new items, unchanged for existing ones" },
+        { header: "Description", key: "description", width: 36 },
+      ],
+      menus.map((m) => ({
+        name: m.name, code: m.code, category: m.category, description: m.description,
+        restaurants: m.restaurants.length === restaurantCount ? "All" : m.restaurants.map((r) => r.restaurant.code ?? r.restaurant.name).join(", "),
+      })),
+    );
+    type L = { ingredient: { name: string } | null; componentPrep: { name: string } | null; quantity: unknown; unit: string; notes: string | null };
+    const recipeRow = (item: string, type: string, l: L) => ({
+      item, type, component: l.ingredient?.name ?? l.componentPrep?.name, componentType: l.ingredient ? "Ingredient" : "Prep",
+      quantity: Number(l.quantity), unit: l.unit, notes: l.notes,
+    });
+    addSheet(
+      wb,
+      "Recipes",
+      [
+        { header: "Item*", key: "item", width: 30, note: "Menu item or prep item name" },
+        { header: "Item Type", key: "type", width: 10, note: "Menu or Prep. Only needed if a name is used for both" },
+        { header: "Component*", key: "component", width: 28, note: "Ingredient or prep item used" },
+        { header: "Component Type", key: "componentType", width: 15, note: "Ingredient or Prep. Only needed if a name is used for both" },
+        { header: "Quantity*", key: "quantity", width: 10 },
+        { header: "Unit*", key: "unit", width: 8, note: `One of: ${UNIT_LIST}` },
+        { header: "Notes", key: "notes", width: 24 },
+      ],
+      [
+        ...preps.flatMap((p) => p.lines.map((l) => recipeRow(p.name, "Prep", l))),
+        ...menus.flatMap((m) => m.lines.map((l) => recipeRow(m.name, "Menu", l))),
+      ],
+    );
+    addHelpSheet(wb, [
+      "Menu and recipes upload",
+      "Prep Items: sub-recipes made in batches (gravy, sauce, dough, marinade). Yield = how much one batch makes, e.g. 5 kg.",
+      "Menu Items: what you sell. Restaurants column: names or codes separated by commas, or All.",
+      "Recipes: one row per ingredient line. Item = the menu item or prep item; Component = the ingredient or prep item it uses.",
+      "Menu item quantities are for ONE serving. Prep item quantities are for ONE batch.",
+      "Every item that appears on the Recipes sheet gets its recipe REPLACED by the rows in this file. Items not listed keep their recipe.",
+      "Prep items can use other prep items. Ingredients must already exist (upload them with the ingredients template first).",
+      `Units: ${UNIT_LIST}. The unit must be the same kind (weight, volume or count) as the ingredient's recipe unit or the prep item's yield unit.`,
+      "Items are matched by Code if given, otherwise by Name. Existing ones are updated, new ones are added.",
+      "",
+      "Example:",
+      "Prep Items: Karahi gravy | Gravy | 5 | kg",
+      "Menu Items: Chicken karahi (half) | KAR-H | Karahi | All",
+      "Recipes: Karahi gravy | Prep | Tomato | Ingredient | 3 | kg",
+      "Recipes: Karahi gravy | Prep | Cooking oil | Ingredient | 800 | ml",
+      "Recipes: Chicken karahi (half) | Menu | Chicken whole | Ingredient | 600 | g",
+      "Recipes: Chicken karahi (half) | Menu | Karahi gravy | Prep | 250 | g",
+    ]);
+    return workbookResponse(wb, filled ? `recipes-${today}.xlsx` : "recipes-template.xlsx");
+  }
+
   return new Response("Unknown template", { status: 404 });
 }

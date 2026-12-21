@@ -20,11 +20,7 @@ function cellValue(v: ExcelJS.CellValue): unknown {
   return v;
 }
 
-/**
- * Reads the first worksheet (or the one named `preferSheet`). Row 1 is the
- * header row. Blank rows are skipped. Also accepts CSV.
- */
-export async function readSheet(buf: ArrayBuffer, fileName: string, preferSheet?: string): Promise<RawRow[]> {
+async function loadWorkbook(buf: ArrayBuffer, fileName: string): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook();
   if (fileName.toLowerCase().endsWith(".csv")) {
     const { Readable } = await import("node:stream");
@@ -32,8 +28,10 @@ export async function readSheet(buf: ArrayBuffer, fileName: string, preferSheet?
   } else {
     await wb.xlsx.load(buf);
   }
-  const ws = (preferSheet && wb.getWorksheet(preferSheet)) || wb.worksheets[0];
-  if (!ws) return [];
+  return wb;
+}
+
+function sheetRows(ws: ExcelJS.Worksheet): RawRow[] {
   const headers: string[] = [];
   ws.getRow(1).eachCell({ includeEmpty: true }, (cell, col) => (headers[col] = headerKey(cellValue(cell.value))));
   const rows: RawRow[] = [];
@@ -51,6 +49,22 @@ export async function readSheet(buf: ArrayBuffer, fileName: string, preferSheet?
     if (any) rows.push({ rowNumber, values });
   });
   return rows;
+}
+
+/**
+ * Reads the first worksheet (or the one named `preferSheet`). Row 1 is the
+ * header row. Blank rows are skipped. Also accepts CSV.
+ */
+export async function readSheet(buf: ArrayBuffer, fileName: string, preferSheet?: string): Promise<RawRow[]> {
+  const wb = await loadWorkbook(buf, fileName);
+  const ws = (preferSheet && wb.getWorksheet(preferSheet)) || wb.worksheets[0];
+  return ws ? sheetRows(ws) : [];
+}
+
+/** Reads every worksheet, keyed by lower-cased sheet name. */
+export async function readWorkbook(buf: ArrayBuffer, fileName: string): Promise<Map<string, RawRow[]>> {
+  const wb = await loadWorkbook(buf, fileName);
+  return new Map(wb.worksheets.map((ws) => [ws.name.trim().toLowerCase(), sheetRows(ws)]));
 }
 
 /** First non-empty value among header aliases. */

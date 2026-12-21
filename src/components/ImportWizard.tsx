@@ -12,8 +12,10 @@ const STATUS: Record<RowStatus, { label: string; cls: string }> = {
   error: { label: "Error", cls: "bg-red-100 text-red-800" },
 };
 
-export function ImportWizard({ restaurants }: { restaurants: { id: string; name: string }[] }) {
-  const [kind, setKind] = useState<"ingredients" | "prices">("ingredients");
+type Kind = "ingredients" | "prices" | "recipes";
+
+export function ImportWizard({ restaurants, initialKind = "ingredients" }: { restaurants: { id: string; name: string }[]; initialKind?: Kind }) {
+  const [kind, setKind] = useState<Kind>(initialKind);
   const [restaurantId, setRestaurantId] = useState(restaurants[0]?.id ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -46,7 +48,7 @@ export function ImportWizard({ restaurants }: { restaurants: { id: string; name:
       const res = await commitImport(formData());
       if (res.error) setMsg({ error: res.error });
       else {
-        setMsg({ ok: kind === "ingredients" ? `Done: ${res.created} added, ${res.updated} updated.` : `Done: ${res.created} prices saved.` });
+        setMsg({ ok: kind === "prices" ? `Done: ${res.created} prices saved.` : `Done: ${res.created} added, ${res.updated} updated.` });
         setPreview(null);
         setFile(null);
         if (fileRef.current) fileRef.current.value = "";
@@ -61,9 +63,9 @@ export function ImportWizard({ restaurants }: { restaurants: { id: string; name:
     <div className="space-y-6">
       <section className="card space-y-4">
         <div className="flex flex-wrap gap-2">
-          {(["ingredients", "prices"] as const).map((k) => (
+          {(["ingredients", "prices", "recipes"] as const).map((k) => (
             <button key={k} className={kind === k ? "btn" : "btn-secondary"} onClick={() => { setKind(k); reset(); }}>
-              {k === "ingredients" ? "1. Ingredients" : "2. Prices"}
+              {k === "ingredients" ? "1. Ingredients" : k === "prices" ? "2. Prices" : "3. Menu & recipes"}
             </button>
           ))}
         </div>
@@ -72,6 +74,16 @@ export function ImportWizard({ restaurants }: { restaurants: { id: string; name:
             Add or update the shared ingredient list: names, categories, purchase units, recipe units and yield.{" "}
             <a className="link" href="/api/templates/ingredients">Download the ingredients template</a>.
           </p>
+        ) : kind === "recipes" ? (
+          <div className="space-y-2 text-sm text-stone-600">
+            <p>
+              Add prep items, menu items and their recipes in one file with three sheets. Every item listed on the Recipes sheet gets its recipe replaced by the file.
+            </p>
+            <p>
+              <a className="link" href="/api/templates/recipes">Download the empty recipes template</a> or{" "}
+              <a className="link" href="/api/templates/recipes?filled=1">download your current menu and recipes</a> to edit and upload again.
+            </p>
+          </div>
         ) : (
           <div className="space-y-3 text-sm text-stone-600">
             <p>Upload prices for one or more restaurants. The template comes filled in with every ingredient and its current price, so you only type the new prices.</p>
@@ -85,7 +97,7 @@ export function ImportWizard({ restaurants }: { restaurants: { id: string; name:
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3 border-t border-stone-100 pt-4">
-          <input ref={fileRef} type="file" accept=".xlsx,.csv" onChange={(e) => { setFile(e.target.files?.[0] ?? null); reset(); }} className="text-sm" />
+          <input ref={fileRef} type="file" accept={kind === "recipes" ? ".xlsx" : ".xlsx,.csv"} onChange={(e) => { setFile(e.target.files?.[0] ?? null); reset(); }} className="text-sm" />
           <button className="btn" disabled={!file || pending} onClick={check}>{pending && !preview ? "Checking…" : "Check file"}</button>
         </div>
         {msg.error && <p className="text-sm text-red-700">{msg.error}</p>}

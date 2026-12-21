@@ -2,7 +2,7 @@
 
 Costing and price-setting app for multiple restaurants. Ingredient prices drive
 recipe costs, recipe costs drive menu prices. See the 5-phase plan for the
-roadmap; this repo currently contains **phase 1**.
+roadmap; this repo currently contains **phases 1 and 2**.
 
 ## Phase 1 features
 
@@ -16,6 +16,18 @@ roadmap; this repo currently contains **phase 1**.
 - Excel bulk upload for ingredients and prices, with a row-by-row preview
   and validation before anything is saved
 - Excel export of the catalog with current prices and unit costs
+
+## Phase 2 features
+
+- Prep items (sub-recipes made in batches: gravies, sauces, dough), nestable
+  to any depth, with circular-recipe protection
+- Menu items with per-serving recipes and the restaurants that sell them
+- Recipe builder with live cost per line, share of cost, and missing-price
+  warnings; costs use the selected restaurant's prices
+- Cost per serving at every restaurant that sells an item
+- Excel upload for prep items, menu items and recipes (one workbook, three
+  sheets), plus download of current recipes for edit-and-reupload
+- Menu cost export per restaurant (summary, line breakdown, prep costs)
 
 ## Stack
 
@@ -54,3 +66,5 @@ A price is for **one purchase unit** (e.g. one 25 kg bag).
 - recipe units per pack = pack size converted to the recipe unit (25 kg → 25,000 g)
 - cost per recipe unit = price ÷ recipe units per pack
 - cost per usable unit = cost per recipe unit ÷ (yield % ÷ 100)
+- prep item cost per unit = batch cost ÷ batch yield
+- recipe line cost = quantity (converted) × cost per usable unit of the component

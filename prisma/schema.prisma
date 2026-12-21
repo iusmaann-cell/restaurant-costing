@@ -29,6 +29,7 @@ model Restaurant {
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   prices            IngredientPrice[]
+  menuItems         MenuItemRestaurant[]
 }
 
 model Supplier {
@@ -60,6 +61,7 @@ model Ingredient {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
   prices       IngredientPrice[]
+  usedIn       RecipeLine[]
 
   @@index([category])
 }
@@ -90,4 +92,75 @@ model ImportLog {
   created   Int      @default(0)
   updated   Int      @default(0)
   createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------- Phase 2
+//
+// Recipes are SHARED across restaurants; each restaurant's cost is computed
+// from its own ingredient prices (see src/lib/recipe-cost.ts).
+
+// A sub-recipe made in batches (gravy, sauce, dough, marinade). Its lines can
+// use ingredients and other prep items, nested to any depth (no cycles).
+model PrepItem {
+  id        String       @id @default(cuid())
+  name      String       @unique
+  code      String?      @unique
+  category  String?
+  // One batch yields this much, e.g. 5 kg of gravy or 40 pcs of dough balls
+  yieldQty  Decimal      @db.Decimal(14, 4)
+  yieldUnit String
+  notes     String?
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  lines     RecipeLine[] @relation("PrepLines")
+  usedIn    RecipeLine[] @relation("PrepComponent")
+}
+
+model MenuItem {
+  id          String               @id @default(cuid())
+  name        String               @unique
+  code        String?              @unique
+  category    String?
+  description String?
+  active      Boolean              @default(true)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  lines       RecipeLine[]
+  restaurants MenuItemRestaurant[]
+
+  @@index([category])
+}
+
+// Which restaurants sell a menu item.
+model MenuItemRestaurant {
+  menuItemId   String
+  restaurantId String
+  menuItem     MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@id([menuItemId, restaurantId])
+}
+
+// One line of a recipe. Owner is EITHER a menu item OR a prep item; the
+// component is EITHER an ingredient OR a prep item.
+model RecipeLine {
+  id              String      @id @default(cuid())
+  menuItemId      String?
+  prepItemId      String?
+  ingredientId    String?
+  componentPrepId String?
+  quantity        Decimal     @db.Decimal(14, 4)
+  unit            String
+  notes           String?
+  sortOrder       Int         @default(0)
+  menuItem        MenuItem?   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  prepItem        PrepItem?   @relation("PrepLines", fields: [prepItemId], references: [id], onDelete: Cascade)
+  ingredient      Ingredient? @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  componentPrep   PrepItem?   @relation("PrepComponent", fields: [componentPrepId], references: [id], onDelete: Restrict)
+
+  @@index([menuItemId])
+  @@index([prepItemId])
+  @@index([ingredientId])
+  @@index([componentPrepId])
 }

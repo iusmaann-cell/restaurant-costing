@@ -4,7 +4,8 @@ import { ImportWizard } from "@/components/ImportWizard";
 import { activeRestaurants } from "@/lib/queries";
 import { date } from "@/lib/format";
 
-export default async function ImportPage() {
+export default async function ImportPage({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
+  const { kind } = await searchParams;
   const [restaurants, logs] = await Promise.all([
     activeRestaurants(),
     db.importLog.findMany({ orderBy: { createdAt: "desc" }, take: 10 }),
@@ -12,7 +13,7 @@ export default async function ImportPage() {
   return (
     <>
       <PageHeader title="Bulk upload" subtitle="Download a template, fill it in Excel, then upload it. You see every row checked before anything is saved." />
-      <ImportWizard restaurants={restaurants.map((r) => ({ id: r.id, name: r.name }))} />
+      <ImportWizard restaurants={restaurants.map((r) => ({ id: r.id, name: r.name }))} initialKind={kind === "prices" || kind === "recipes" ? kind : "ingredients"} />
       {logs.length > 0 && (
         <section className="card mt-6 overflow-x-auto">
           <h2 className="mb-3 font-semibold">Recent uploads</h2>
