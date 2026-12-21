@@ -6,7 +6,7 @@ import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { Change } from "@/components/Change";
 import { costFor, currentPrices } from "@/lib/prices";
 import { ingredientCategories, pickRestaurant } from "@/lib/queries";
-import { date, money, num, unitMoney } from "@/lib/format";
+import { date, money, num, packLabel, unitMoney } from "@/lib/format";
 
 type SP = Promise<{ q?: string; category?: string; restaurant?: string; inactive?: string }>;
 
@@ -79,7 +79,7 @@ export default async function IngredientsPage({ searchParams }: { searchParams: 
                     {i.code && <span className="ml-2 text-xs text-stone-400">{i.code}</span>}
                   </td>
                   <td>{i.category ?? "—"}</td>
-                  <td className="whitespace-nowrap">{i.purchaseUnit} of {num(Number(i.packSize), 4)} {i.packUnit}</td>
+                  <td className="whitespace-nowrap">{packLabel(i)}</td>
                   <td className="num">{num(Number(i.yieldPct))}%</td>
                   <td className="num">{p ? money(p.price, cur) : <span className="text-amber-700">No price</span>}</td>
                   <td className="num whitespace-nowrap">{c ? `${unitMoney(c.costPerRecipeUnit, cur)} / ${i.recipeUnit}` : "—"}</td>

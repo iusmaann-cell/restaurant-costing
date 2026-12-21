@@ -24,3 +24,10 @@ export function date(d: Date | string | null | undefined): string {
 export function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
+
+/** "Carton of 10 × 1.5 kg" or "Bag of 25 kg". */
+export function packLabel(i: { purchaseUnit: string; packCount?: unknown; packSize: unknown; packUnit: string }): string {
+  const count = i.packCount == null ? 1 : Number(i.packCount);
+  const size = num(Number(i.packSize), 4);
+  return count !== 1 ? `${i.purchaseUnit} of ${num(count, 4)} × ${size} ${i.packUnit}` : `${i.purchaseUnit} of ${size} ${i.packUnit}`;
+}

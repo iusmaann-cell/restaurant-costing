@@ -7,8 +7,9 @@ import { DeletePriceButton } from "@/components/DeletePriceButton";
 import { Change } from "@/components/Change";
 import { costFor } from "@/lib/prices";
 import { pctChange } from "@/lib/costing";
-import { date, isoDate, money, num, unitMoney } from "@/lib/format";
-import { convert } from "@/lib/units";
+import { date, isoDate, money, num, packLabel, unitMoney } from "@/lib/format";
+import { recipeUnitsPerPack } from "@/lib/costing";
+import { ingredientInput } from "@/lib/prices";
 
 export default async function IngredientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restaurant?: string }> }) {
   const { id } = await params;
@@ -36,7 +37,7 @@ export default async function IngredientPage({ params, searchParams }: { params:
     list.push(p);
     byRestaurant.set(p.restaurantId, list);
   }
-  const perPack = convert(Number(ing.packSize), ing.packUnit, ing.recipeUnit);
+  const perPack = recipeUnitsPerPack(ingredientInput(ing));
 
   return (
     <>
@@ -44,7 +45,7 @@ export default async function IngredientPage({ params, searchParams }: { params:
         title={ing.name}
         subtitle={
           <>
-            {ing.category ?? "Uncategorised"} · {ing.purchaseUnit} of {num(Number(ing.packSize), 4)} {ing.packUnit} = {num(perPack, 4)} {ing.recipeUnit} · yield {num(Number(ing.yieldPct))}%
+            {ing.category ?? "Uncategorised"} · {packLabel(ing)} = {num(perPack, 4)} {ing.recipeUnit} · yield {num(Number(ing.yieldPct))}%{Number(ing.density) !== 1 && ` · ${num(Number(ing.density), 4)} g/ml`}{ing.pieceQty != null && ` · 1 pcs = ${num(Number(ing.pieceQty), 4)} ${ing.pieceUnit}`}
             {!ing.active && " · inactive"}
           </>
         }

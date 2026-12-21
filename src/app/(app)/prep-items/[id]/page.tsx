@@ -34,6 +34,7 @@ export default async function PrepPage({ params, searchParams }: { params: Promi
         initial={{
           id: prep.id, name: prep.name, code: prep.code ?? "", category: prep.category ?? "", notes: prep.notes ?? "", active: prep.active,
           yieldQty: String(Number(prep.yieldQty)), yieldUnit: prep.yieldUnit,
+          density: String(Number(prep.density)), pieceQty: prep.pieceQty == null ? "" : String(Number(prep.pieceQty)), pieceUnit: prep.pieceUnit ?? "g",
           lines: prep.lines.map((l) => ({ componentKey: lineKey(l), quantity: Number(l.quantity), unit: l.unit, notes: l.notes })),
         }}
         options={d.options}

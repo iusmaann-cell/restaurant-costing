@@ -15,6 +15,9 @@ const schema = z.object({
   currency: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim().toUpperCase() : "PKR"), z.string().max(5)),
   gstPercent: decimal({ min: 0, max: 100, label: "GST %" }),
   targetFoodCostPct: decimal({ min: 1, max: 100, label: "Target food cost %" }),
+  pricesIncludeGst: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+  roundingStep: z.preprocess((v) => (v === "" || v == null ? 0 : v), decimal({ min: 0, max: 100000, label: "Round to" })),
+  roundingMode: z.enum(["none", "nearest", "up", "ending9"]),
   active: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
 });
 

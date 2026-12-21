@@ -25,11 +25,18 @@ model Restaurant {
   currency          String            @default("PKR")
   gstPercent        Decimal           @default(0) @db.Decimal(5, 2)
   targetFoodCostPct Decimal           @default(30) @db.Decimal(5, 2)
+  // Phase 3: whether menu prices are shown including GST, and how suggested
+  // prices are rounded (mode: none | nearest | up | ending9)
+  pricesIncludeGst  Boolean           @default(true)
+  roundingStep      Decimal           @default(10) @db.Decimal(10, 2)
+  roundingMode      String            @default("up")
   active            Boolean           @default(true)
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   prices            IngredientPrice[]
   menuItems         MenuItemRestaurant[]
+  categoryTargets   CategoryTarget[]
+  menuPrices        MenuPrice[]
 }
 
 model Supplier {
@@ -48,12 +55,21 @@ model Ingredient {
   name         String            @unique
   code         String?           @unique
   category     String?
-  // What you buy: e.g. "Bag" of 25 kg -> purchaseUnit=Bag, packSize=25, packUnit=kg
+  // What you buy: e.g. a "Carton" of 10 x 1.5 kg -> purchaseUnit=Carton,
+  // packCount=10, packSize=1.5, packUnit=kg. A 25 kg bag is 1 x 25 kg.
   purchaseUnit String            @default("Pack")
+  packCount    Decimal           @default(1) @db.Decimal(14, 4)
   packSize     Decimal           @db.Decimal(14, 4)
   packUnit     String
-  // What recipes use: must be the same kind (weight/volume/count) as packUnit
+  // What recipes use. Can be another kind of unit than packUnit when the
+  // conversions below allow it (kg -> ml via density, kg -> pcs via piece).
   recipeUnit   String
+  // Grams per millilitre, for weight <-> volume. 1 = water.
+  density      Decimal           @default(1) @db.Decimal(10, 4)
+  // What ONE piece (pcs) equals, e.g. 1.5 kg. Optional; for packs of several
+  // items it defaults to one item (packSize packUnit).
+  pieceQty     Decimal?          @db.Decimal(14, 4)
+  pieceUnit    String?
   // Usable share after cleaning/trimming/cooking loss, e.g. 70 for chicken
   yieldPct     Decimal           @default(100) @db.Decimal(5, 2)
   notes        String?
@@ -109,6 +125,10 @@ model PrepItem {
   // One batch yields this much, e.g. 5 kg of gravy or 40 pcs of dough balls
   yieldQty  Decimal      @db.Decimal(14, 4)
   yieldUnit String
+  // Same conversions as ingredients, so a batch in kg can be used by ml or pcs
+  density   Decimal      @default(1) @db.Decimal(10, 4)
+  pieceQty  Decimal?     @db.Decimal(14, 4)
+  pieceUnit String?
   notes     String?
   active    Boolean      @default(true)
   createdAt DateTime     @default(now())
@@ -123,11 +143,14 @@ model MenuItem {
   code        String?              @unique
   category    String?
   description String?
+  // Optional per-item target, overrides the category and restaurant targets
+  targetFoodCostPct Decimal?       @db.Decimal(5, 2)
   active      Boolean              @default(true)
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
   lines       RecipeLine[]
   restaurants MenuItemRestaurant[]
+  prices      MenuPrice[]
 
   @@index([category])
 }
@@ -163,4 +186,43 @@ model RecipeLine {
   @@index([prepItemId])
   @@index([ingredientId])
   @@index([componentPrepId])
+}
+
+// ---------------------------------------------------------------- Phase 3
+
+// Target food cost % for one menu category at one restaurant.
+model CategoryTarget {
+  restaurantId      String
+  category          String
+  targetFoodCostPct Decimal    @db.Decimal(5, 2)
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@id([restaurantId, category])
+}
+
+// A price decision: the menu price set for an item at a restaurant, with a
+// frozen copy of the cost at that moment. Append-only; latest = current.
+model MenuPrice {
+  id            String     @id @default(cuid())
+  restaurantId  String
+  menuItemId    String
+  price         Decimal    @db.Decimal(14, 2) // as printed on the menu
+  includesGst   Boolean
+  gstPercent    Decimal    @db.Decimal(5, 2)
+  netPrice      Decimal    @db.Decimal(14, 4) // price excluding GST
+  cost          Decimal    @db.Decimal(14, 4) // cost per serving when set
+  foodCostPct   Decimal?   @db.Decimal(7, 2)
+  targetPct     Decimal    @db.Decimal(5, 2)
+  costComplete  Boolean
+  // { lines: [...], ingredients: [...], missing: [...], errors: [...] }
+  snapshot      Json
+  effectiveDate DateTime   @db.Date
+  note          String?
+  source        String     @default("manual") // manual | import
+  createdAt     DateTime   @default(now())
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  menuItem      MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, menuItemId, effectiveDate(sort: Desc), createdAt(sort: Desc)])
+  @@index([menuItemId])
 }

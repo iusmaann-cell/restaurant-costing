@@ -50,7 +50,7 @@ export default async function PrepItemsPage({ searchParams }: { searchParams: Pr
                   <td className="num">{num(Number(p.yieldQty), 4)} {p.yieldUnit}</td>
                   <td className="num">{p.lines.length}</td>
                   <td className="num"><CostCell total={r.total} missing={r.missing} errors={r.errors} currency={cur} /></td>
-                  <td className="num whitespace-nowrap">{c.costPerBase != null && yu ? `${unitMoney(c.costPerBase * yu.toBase, cur)} / ${p.yieldUnit}` : "—"}</td>
+                  <td className="num whitespace-nowrap">{c.costPerUnit != null && yu ? `${unitMoney(c.costPerUnit, cur)} / ${p.yieldUnit}` : "—"}</td>
                 </tr>
               );
             })}

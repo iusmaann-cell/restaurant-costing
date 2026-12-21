@@ -3,9 +3,9 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteMenuItem, deletePrepItem, saveMenuItem, savePrepItem } from "@/actions/recipes";
-import { lineCost } from "@/lib/recipe-cost";
+import { lineCost, unitsForComponent } from "@/lib/recipe-cost";
 import type { ComponentOption } from "@/lib/recipe-data";
-import { UNIT_CODES, UNITS, unitsFor } from "@/lib/units";
+import { canConvert, UNIT_CODES, UNITS } from "@/lib/units";
 import { money, num, unitMoney } from "@/lib/format";
 
 type Line = { key: string; componentKey: string; search: string; quantity: string; unit: string; notes: string };
@@ -19,7 +19,11 @@ export type RecipeEditorInitial = {
   active: boolean;
   yieldQty?: string;
   yieldUnit?: string;
+  density?: string;
+  pieceQty?: string;
+  pieceUnit?: string;
   restaurantIds?: string[];
+  targetFoodCostPct?: string;
   lines: { componentKey: string; quantity: number; unit: string; notes: string | null }[];
 };
 
@@ -49,6 +53,10 @@ export function RecipeEditor(props: {
   const [active, setActive] = useState(initial.active);
   const [yieldQty, setYieldQty] = useState(initial.yieldQty ?? "1");
   const [yieldUnit, setYieldUnit] = useState(initial.yieldUnit ?? "kg");
+  const [density, setDensity] = useState(initial.density ?? "1");
+  const [pieceQty, setPieceQty] = useState(initial.pieceQty ?? "");
+  const [pieceUnit, setPieceUnit] = useState(initial.pieceUnit ?? "g");
+  const [target, setTarget] = useState(initial.targetFoodCostPct ?? "");
   const [restaurantIds, setRestaurantIds] = useState<string[]>(initial.restaurantIds ?? props.restaurants.map((r) => r.id));
   const [lines, setLines] = useState<Line[]>(() =>
     initial.lines.map((l) => {
@@ -72,7 +80,7 @@ export function RecipeEditor(props: {
         if (l.key !== key) return l;
         if (!o) return { ...l, search: text, componentKey: "" };
         const ck = `${o.kind === "prep" ? "p" : "i"}:${o.id}`;
-        const keepUnit = o.dimension && UNITS[l.unit as keyof typeof UNITS]?.dimension === o.dimension;
+        const keepUnit = !!l.quantity && canConvert(l.unit, o.unit, o.conv);
         return { ...l, search: label(o), componentKey: ck, unit: keepUnit ? l.unit : o.defaultUnit };
       }),
     );
@@ -101,8 +109,14 @@ export function RecipeEditor(props: {
     start(async () => {
       const res =
         kind === "prep"
-          ? await savePrepItem(initial.id ?? null, { name, code, category, notes, active, yieldQty: Number(yieldQty), yieldUnit, lines: payloadLines })
-          : await saveMenuItem(initial.id ?? null, { name, code, category, description: notes, active, restaurantIds, lines: payloadLines });
+          ? await savePrepItem(initial.id ?? null, {
+              name, code, category, notes, active, yieldQty: Number(yieldQty), yieldUnit, lines: payloadLines,
+              density: Number(density) || 1, pieceQty: pieceQty.trim() ? Number(pieceQty) : null, pieceUnit: pieceQty.trim() ? pieceUnit : null,
+            })
+          : await saveMenuItem(initial.id ?? null, {
+              name, code, category, description: notes, active, restaurantIds, lines: payloadLines,
+              targetFoodCostPct: target.trim() ? Number(target) : null,
+            });
       if (res.error) setError(res.error);
       else if (!initial.id) router.push(`/${kind === "prep" ? "prep-items" : "menu"}/${res.id}`);
       else {
@@ -150,10 +164,34 @@ export function RecipeEditor(props: {
             </div>
           </>
         )}
-        <div className={kind === "prep" ? "sm:col-span-2" : "sm:col-span-4"}>
+        {kind === "prep" && (
+          <>
+            <div>
+              <label className="label">Density (g per ml)</label>
+              <input className="input" inputMode="decimal" value={density} onChange={(e) => setDensity(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">1 piece equals</label>
+              <div className="flex gap-1">
+                <input className="input" inputMode="decimal" value={pieceQty} onChange={(e) => setPieceQty(e.target.value)} placeholder="optional" />
+                <select className="input w-24" value={pieceUnit} onChange={(e) => setPieceUnit(e.target.value)}>
+                  {UNIT_CODES.filter((u) => UNITS[u].dimension !== "count").map((u) => <option key={u} value={u}>{u}</option>)}
+                </select>
+              </div>
+            </div>
+            <p className="hint sm:col-span-2 self-end pb-2">Optional conversions, so other recipes can use this prep by ml, g or pieces whatever the batch unit is.</p>
+          </>
+        )}
+        <div className={kind === "prep" ? "sm:col-span-4" : "sm:col-span-3"}>
           <label className="label">{kind === "prep" ? "Method / notes" : "Description"}</label>
           <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
+        {kind === "menu" && (
+          <div>
+            <label className="label">Target food cost %</label>
+            <input className="input" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="Category / restaurant default" />
+          </div>
+        )}
         {kind === "menu" && props.restaurants.length > 0 && (
           <div className="sm:col-span-4">
             <span className="label">Sold at</span>
@@ -193,7 +231,7 @@ export function RecipeEditor(props: {
             </thead>
             <tbody>
               {computed.map(({ line: l, option: o, cost, error: err }) => {
-                const units = o?.dimension ? unitsFor(o.dimension) : UNIT_CODES;
+                const units: string[] = o ? unitsForComponent(o) : UNIT_CODES;
                 return (
                   <tr key={l.key}>
                     <td>
@@ -209,12 +247,12 @@ export function RecipeEditor(props: {
                     <td><input className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => update(l.key, { quantity: e.target.value })} /></td>
                     <td>
                       <select className="input py-1" value={l.unit} onChange={(e) => update(l.key, { unit: e.target.value })}>
-                        {!units.includes(l.unit as never) && <option value={l.unit}>{l.unit}</option>}
+                        {!units.includes(l.unit) && <option value={l.unit}>{l.unit}</option>}
                         {units.map((u) => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </td>
                     <td className="num whitespace-nowrap text-stone-500">
-                      {o?.costPerBase != null && o.dimension ? `${unitMoney(o.costPerBase * (UNITS[o.defaultUnit as keyof typeof UNITS]?.toBase ?? 1), cur)} / ${o.defaultUnit}` : o && o.missing.length ? <span className="text-amber-700">no price</span> : ""}
+                      {o?.costPerUnit != null ? `${unitMoney(o.costPerUnit, cur)} / ${o.unit}` : o && o.missing.length ? <span className="text-amber-700">no price</span> : ""}
                     </td>
                     <td className="num whitespace-nowrap">
                       {err && l.componentKey ? <span className="text-red-700">{err}</span> : cost != null ? money(cost, cur) : "—"}

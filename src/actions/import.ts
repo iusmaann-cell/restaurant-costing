@@ -5,12 +5,13 @@ import { db } from "@/lib/db";
 import { readSheet, readWorkbook, type RawRow } from "@/lib/excel";
 import { applyIngredients, applyPrices, planIngredients, planPrices, type ImportKind, type Preview } from "@/lib/import";
 import { applyRecipes, planRecipes } from "@/lib/import-recipes";
+import { applyMenuPrices, planMenuPrices } from "@/lib/import-menu-prices";
 
 const MAX_ROWS = 5000;
 
 async function load(formData: FormData) {
   const kind = String(formData.get("kind")) as ImportKind;
-  if (kind !== "ingredients" && kind !== "prices" && kind !== "recipes") throw new Error("Choose what you are uploading");
+  if (!["ingredients", "prices", "recipes", "menu-prices"].includes(kind)) throw new Error("Choose what you are uploading");
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) throw new Error("Choose a file to upload");
   const restaurantId = String(formData.get("restaurantId") ?? "") || undefined;
@@ -22,7 +23,7 @@ async function load(formData: FormData) {
     return { kind, file, sheets, rows: [] as RawRow[], restaurantId };
   }
   if (!/\.(xlsx|csv)$/i.test(file.name)) throw new Error("Upload an .xlsx or .csv file");
-  const rows = await readSheet(await file.arrayBuffer(), file.name, kind === "ingredients" ? "Ingredients" : "Prices");
+  const rows = await readSheet(await file.arrayBuffer(), file.name, kind === "ingredients" ? "Ingredients" : kind === "prices" ? "Prices" : "Menu Prices");
   if (rows.length === 0) throw new Error("The file has no data rows");
   if (rows.length > MAX_ROWS) throw new Error(`Too many rows (${rows.length}). Split the file into parts of ${MAX_ROWS}.`);
   return { kind, file, rows, sheets: null, restaurantId };
@@ -32,6 +33,7 @@ export async function previewImport(formData: FormData): Promise<{ error?: strin
   try {
     const { kind, rows, sheets, restaurantId } = await load(formData);
     if (kind === "recipes") return { preview: (await planRecipes(sheets!)).preview };
+    if (kind === "menu-prices") return { preview: (await planMenuPrices(rows, restaurantId)).preview };
     const plan = kind === "ingredients" ? await planIngredients(rows) : await planPrices(rows, restaurantId);
     return { preview: plan.preview };
   } catch (e) {
@@ -56,6 +58,10 @@ export async function commitImport(formData: FormData): Promise<{ error?: string
       const plan = await planPrices(rows, restaurantId);
       if (plan.preview.counts.error) return fail(plan.preview.counts.error);
       result = await applyPrices(plan);
+    } else if (kind === "menu-prices") {
+      const plan = await planMenuPrices(rows, restaurantId);
+      if (plan.preview.counts.error) return fail(plan.preview.counts.error);
+      result = await applyMenuPrices(plan);
     } else {
       const plan = await planRecipes(sheets!);
       if (plan.preview.counts.error) return fail(plan.preview.counts.error);

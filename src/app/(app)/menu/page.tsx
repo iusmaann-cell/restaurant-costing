@@ -6,6 +6,9 @@ import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { CostCell } from "@/components/CostCell";
 import { loadCosting } from "@/lib/recipe-data";
 import { menuCategories, pickRestaurant } from "@/lib/queries";
+import { currentMenuPrices } from "@/lib/pricing-data";
+import { foodCostPct, netPrice } from "@/lib/pricing";
+import { money } from "@/lib/format";
 
 type SP = Promise<{ restaurant?: string; q?: string; category?: string; all?: string }>;
 
@@ -26,6 +29,7 @@ export default async function MenuPage({ searchParams }: { searchParams: SP }) {
     menuCategories(),
   ]);
   const cur = selected?.currency ?? "PKR";
+  const menuPrices = selected ? await currentMenuPrices(selected.id) : new Map();
   const rows = items.map((m) => ({
     m,
     r: coster.costLines(m.lines.map((l) => ({ ingredientId: l.ingredientId, prepId: l.componentPrepId, quantity: Number(l.quantity), unit: l.unit }))),
@@ -60,7 +64,7 @@ export default async function MenuPage({ searchParams }: { searchParams: SP }) {
       </form>
       <div className="card overflow-x-auto p-0">
         <table className="table">
-          <thead><tr><th>Menu item</th><th>Category</th><th className="num">Lines</th><th className="num">Restaurants</th><th className="num">Cost per serving</th><th>Biggest cost</th></tr></thead>
+          <thead><tr><th>Menu item</th><th>Category</th><th className="num">Lines</th><th className="num">Restaurants</th><th className="num">Cost per serving</th><th className="num">Menu price</th><th className="num">Food cost</th><th>Biggest cost</th></tr></thead>
           <tbody>
             {rows.map(({ m, r }) => {
               const top = [...r.lines].filter((l) => l.cost != null).sort((a, b) => b.cost! - a.cost!)[0];
@@ -71,11 +75,17 @@ export default async function MenuPage({ searchParams }: { searchParams: SP }) {
                   <td className="num">{m.lines.length || <span className="text-amber-700">no recipe</span>}</td>
                   <td className="num">{m._count.restaurants}</td>
                   <td className="num">{m.lines.length ? <CostCell total={r.total} missing={r.missing} errors={r.errors} currency={cur} /> : "—"}</td>
+                  <td className="num">{menuPrices.get(m.id) ? money(menuPrices.get(m.id)!.price, cur, 0) : "—"}</td>
+                  <td className="num">{(() => {
+                    const p = menuPrices.get(m.id);
+                    const fc = p ? foodCostPct(r.total, netPrice(p.price, { gstPercent: p.gstPercent, includesGst: p.includesGst })) : null;
+                    return fc == null ? "—" : `${fc.toFixed(1)}%`;
+                  })()}</td>
                   <td className="text-stone-600">{top && r.total > 0 ? `${top.name} (${Math.round((top.cost! / r.total) * 100)}%)` : ""}</td>
                 </tr>
               );
             })}
-            {rows.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-stone-500">No menu items yet. Add one or use bulk upload.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-stone-500">No menu items yet. Add one or use bulk upload.</td></tr>}
           </tbody>
         </table>
       </div>

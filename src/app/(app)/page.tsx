@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Change } from "@/components/Change";
 import { pctChange } from "@/lib/costing";
 import { date, money } from "@/lib/format";
+import { loadPricing } from "@/lib/pricing-data";
 
 export default async function Dashboard() {
   const [menuCount, prepCount] = await Promise.all([db.menuItem.count({ where: { active: true } }), db.prepItem.count({ where: { active: true } })]);
@@ -41,6 +42,17 @@ export default async function Dashboard() {
     ),
   );
 
+  // Items whose food cost % is now above target, across restaurants.
+  const pricing = await Promise.all(restaurants.map(async (r) => ({ r, p: await loadPricing(r) })));
+  const overTarget = pricing
+    .flatMap(({ r, p }) =>
+      p.rows
+        .filter((x) => x.current?.foodCostPctNow != null && x.current.foodCostPctNow > x.target + 0.05)
+        .map((x) => ({ r, x, gap: x.current!.foodCostPctNow! - x.target })),
+    )
+    .sort((a, b) => b.gap - a.gap);
+  const unpriced = pricing.reduce((s, { p }) => s + p.rows.filter((x) => !x.current).length, 0);
+
   const empty = restaurantCount === 0 || ingredientCount === 0 || menuCount === 0;
   return (
     <>
@@ -63,6 +75,35 @@ export default async function Dashboard() {
         <Stat label="Ingredients" value={ingredientCount} href="/ingredients" />
         <Stat label="Suppliers" value={supplierCount} href="/suppliers" />
       </div>
+      {menuCount > 0 && (
+        <section className="card mb-6 overflow-x-auto">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold">Food cost above target {overTarget.length > 0 && <span className="ml-1 rounded bg-red-100 px-2 text-sm text-red-800">{overTarget.length}</span>}</h2>
+            {unpriced > 0 && <Link href="/pricing" className="link text-sm">{unpriced} menu item price{unpriced === 1 ? "" : "s"} not set yet</Link>}
+          </div>
+          {overTarget.length === 0 ? (
+            <p className="text-sm text-stone-500">Every priced item is within its target.</p>
+          ) : (
+            <table className="table">
+              <thead><tr><th>Menu item</th><th>Restaurant</th><th className="num">Price</th><th className="num">Cost now</th><th className="num">Food cost</th><th className="num">Target</th><th className="num">Suggested</th></tr></thead>
+              <tbody>
+                {overTarget.slice(0, 10).map(({ r, x }) => (
+                  <tr key={`${r.id}${x.id}`}>
+                    <td><Link className="link" href={`/menu/${x.id}?restaurant=${r.id}`}>{x.name}</Link></td>
+                    <td>{r.name}</td>
+                    <td className="num">{money(x.current!.price, r.currency, 0)}</td>
+                    <td className="num">{money(x.cost, r.currency)}</td>
+                    <td className="num font-medium text-red-700">{x.current!.foodCostPctNow!.toFixed(1)}%</td>
+                    <td className="num">{x.target}%</td>
+                    <td className="num">{x.suggested ? money(x.suggested, r.currency, 0) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {overTarget.length > 10 && <Link href="/pricing" className="link mt-2 inline-block text-sm">See all on Menu pricing</Link>}
+        </section>
+      )}
       {restaurants.length > 0 && ingredientCount > 0 && (
         <section className="card mb-6">
           <h2 className="mb-3 font-semibold">Price coverage</h2>

@@ -12,7 +12,7 @@ export default async function EditIngredientPage({ params }: { params: Promise<{
     <>
       <PageHeader title={`Edit ${i.name}`} />
       <IngredientForm
-        ingredient={{ ...i, packSize: Number(i.packSize), yieldPct: Number(i.yieldPct) }}
+        ingredient={{ ...i, packCount: Number(i.packCount), packSize: Number(i.packSize), yieldPct: Number(i.yieldPct), density: Number(i.density), pieceQty: i.pieceQty == null ? null : Number(i.pieceQty) }}
         categories={await ingredientCategories()}
       />
     </>

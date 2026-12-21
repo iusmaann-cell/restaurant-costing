@@ -1,7 +1,7 @@
 import { db } from "./db";
-import { costFor, currentPrices } from "./prices";
+import { costFor, currentPrices, ingredientInput } from "./prices";
+import { ingredientConversion } from "./costing";
 import { RecipeCoster, type ComponentCost, type CostPrep } from "./recipe-cost";
-import { UNITS, isUnit } from "./units";
 
 export type ComponentOption = ComponentCost & {
   kind: "ingredient" | "prep";
@@ -23,6 +23,7 @@ export async function loadCosting(restaurantId: string | null) {
     name: p.name,
     yieldQty: Number(p.yieldQty),
     yieldUnit: p.yieldUnit,
+    conv: prepConversion(p),
     lines: p.lines.map((l) => ({ ingredientId: l.ingredientId, prepId: l.componentPrepId, quantity: Number(l.quantity), unit: l.unit })),
   }));
   const coster = new RecipeCoster(
@@ -31,6 +32,7 @@ export async function loadCosting(restaurantId: string | null) {
       name: i.name,
       recipeUnit: i.recipeUnit,
       effectiveCostPerRecipeUnit: costFor(prices.get(i.id)?.price, i)?.effectiveCostPerRecipeUnit ?? null,
+      conv: ingredientConversion(ingredientInput(i)),
     })),
     costPreps,
   );
@@ -55,7 +57,6 @@ export async function loadCosting(restaurantId: string | null) {
   return { coster, ingredients, preps, costPreps, options };
 }
 
-/** Dimension of what a component is measured in, for validating line units. */
-export function unitDimension(u: string) {
-  return isUnit(u) ? UNITS[u].dimension : null;
+export function prepConversion(p: { density: unknown; pieceQty: unknown; pieceUnit: string | null }) {
+  return { density: Number(p.density ?? 1), pieceQty: p.pieceQty == null ? null : Number(p.pieceQty), pieceUnit: p.pieceUnit };
 }

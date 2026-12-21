@@ -4,7 +4,7 @@ import { ingredientSchema, type IngredientInput } from "./ingredient-schema";
 import { pctChange } from "./costing";
 import { currentPrices, toDateOnly } from "./prices";
 
-export type ImportKind = "ingredients" | "prices" | "recipes";
+export type ImportKind = "ingredients" | "prices" | "recipes" | "menu-prices";
 export type RowStatus = "new" | "update" | "unchanged" | "skip" | "error";
 
 export type PreviewRow = {
@@ -49,13 +49,17 @@ export async function planIngredients(raw: RawRow[]): Promise<IngredientPlan> {
       code: str(pick(v, "code", "sku", "item code")),
       category: str(pick(v, "category", "group")),
       purchaseUnit: str(pick(v, "purchase unit", "purchase unit name", "buy unit")),
-      packSize: str(pick(v, "pack size", "pack qty", "quantity per pack", "qty per purchase unit")),
+      packCount: str(pick(v, "items per pack", "pieces per pack", "pack count", "qty in pack")),
+      packSize: str(pick(v, "pack size", "item size", "size per item", "pack qty", "quantity per pack", "qty per purchase unit")),
       packUnit: str(pick(v, "pack unit", "unit")),
       recipeUnit: str(pick(v, "recipe unit", "usage unit", "use unit")),
       yieldPct: str(pick(v, "yield %", "yield", "yield percent", "yield pct")),
+      density: str(pick(v, "density", "density g per ml", "density (g/ml)", "g per ml")),
+      pieceQty: str(pick(v, "piece size", "piece weight", "weight per piece")),
+      pieceUnit: str(pick(v, "piece unit", "piece weight unit")),
       notes: str(pick(v, "notes", "note", "remarks")),
     };
-    const cells = [input.name ?? "", input.code ?? "", input.category ?? "", `${input.purchaseUnit ?? "Pack"} of ${input.packSize ?? "?"} ${input.packUnit ?? "?"}`, input.recipeUnit ?? "", input.yieldPct ?? "100"];
+    const cells = [input.name ?? "", input.code ?? "", input.category ?? "", `${input.purchaseUnit ?? "Pack"} of ${input.packCount && input.packCount !== "1" ? `${input.packCount} × ` : ""}${input.packSize ?? "?"} ${input.packUnit ?? "?"}`, input.recipeUnit ?? "", input.yieldPct ?? "100"];
     const parsed = ingredientSchema.safeParse(input);
     if (!parsed.success) {
       rows.push({ rowNumber: r.rowNumber, status: "error", messages: parsed.error.issues.map((i) => i.message), cells });
@@ -86,14 +90,16 @@ export async function planIngredients(raw: RawRow[]): Promise<IngredientPlan> {
     if (match) {
       const same =
         match.name === d.name && (match.code ?? null) === code && (match.category ?? undefined) === d.category &&
-        match.purchaseUnit === d.purchaseUnit && Number(match.packSize) === d.packSize && match.packUnit === d.packUnit &&
+        match.purchaseUnit === d.purchaseUnit && Number(match.packCount) === d.packCount && Number(match.packSize) === d.packSize && match.packUnit === d.packUnit &&
+        Number(match.density) === d.density && (match.pieceQty == null ? null : Number(match.pieceQty)) === (d.pieceQty ?? null) && (match.pieceUnit ?? null) === (d.pieceUnit ?? null) &&
         match.recipeUnit === d.recipeUnit && Number(match.yieldPct) === d.yieldPct && (match.notes ?? undefined) === d.notes;
       if (same) {
         rows.push({ rowNumber: r.rowNumber, status: "unchanged", messages: [], cells });
         continue;
       }
       const changes: string[] = [];
-      if (Number(match.packSize) !== d.packSize || match.packUnit !== d.packUnit) changes.push(`pack ${Number(match.packSize)} ${match.packUnit} → ${d.packSize} ${d.packUnit}`);
+      if (Number(match.packSize) !== d.packSize || match.packUnit !== d.packUnit || Number(match.packCount) !== d.packCount)
+        changes.push(`pack ${Number(match.packCount)} × ${Number(match.packSize)} ${match.packUnit} → ${d.packCount} × ${d.packSize} ${d.packUnit}`);
       if (match.recipeUnit !== d.recipeUnit) changes.push(`recipe unit ${match.recipeUnit} → ${d.recipeUnit}`);
       if (Number(match.yieldPct) !== d.yieldPct) changes.push(`yield ${Number(match.yieldPct)}% → ${d.yieldPct}%`);
       if (match.name !== d.name) changes.push(`renamed from "${match.name}"`);
@@ -114,7 +120,7 @@ export async function applyIngredients(ops: IngredientPlan["ops"]) {
   let created = 0, updated = 0;
   await db.$transaction(async (tx) => {
     for (const op of ops) {
-      const data = { ...op.data, category: op.data.category ?? null, notes: op.data.notes ?? null };
+      const data = { ...op.data, category: op.data.category ?? null, notes: op.data.notes ?? null, pieceQty: op.data.pieceQty ?? null, pieceUnit: op.data.pieceUnit ?? null };
       if (op.id) {
         await tx.ingredient.update({ where: { id: op.id }, data });
         updated++;

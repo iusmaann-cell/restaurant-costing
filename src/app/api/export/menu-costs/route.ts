@@ -68,7 +68,7 @@ export async function GET(req: Request) {
       const yu = UNITS[p.yieldUnit as keyof typeof UNITS];
       return {
         name: p.name, yield: `${Number(p.yieldQty)} ${p.yieldUnit}`, batch: Math.round(r.total * 100) / 100,
-        per: c.costPerBase != null && yu ? c.costPerBase * yu.toBase : null, unit: p.yieldUnit, complete: r.complete ? "Yes" : "No",
+        per: c.costPerUnit != null && yu ? c.costPerUnit : null, unit: p.yieldUnit, complete: r.complete ? "Yes" : "No",
       };
     }),
   );

@@ -10,12 +10,14 @@ import { db } from "./db";
 import { pick, str, toNumber, type RawRow } from "./excel";
 import type { Preview, PreviewRow, RowStatus } from "./import";
 import { findCycle } from "./recipe-cost";
-import { isUnit, parseUnit, UNITS } from "./units";
+import { canConvert, conversionHint, isUnit, parseUnit, UNITS, type Conversion } from "./units";
+import { ingredientConversion } from "./costing";
+import { ingredientInput } from "./prices";
+import { prepConversion } from "./recipe-data";
 
 const lc = (s: string) => s.trim().toLowerCase();
-const dimOf = (u: string) => (isUnit(u) ? UNITS[u].dimension : null);
 
-type PrepOp = { key: string; id?: string; data: { name: string; code: string | null; category: string | null; yieldQty: number; yieldUnit: string; notes: string | null } };
+type PrepOp = { key: string; id?: string; data: { name: string; code: string | null; category: string | null; yieldQty: number; yieldUnit: string; density: number; pieceQty: number | null; pieceUnit: string | null; notes: string | null } };
 type MenuOp = { key: string; id?: string; data: { name: string; code: string | null; category: string | null; description: string | null }; restaurantIds: string[] | null };
 type LineOp = { ingredientId: string | null; prepKey: string | null; quantity: number; unit: string; notes: string | null };
 type RecipeOp = { owner: { kind: "menu" | "prep"; key: string }; lines: LineOp[] };
@@ -39,12 +41,12 @@ export async function planRecipes(sheets: Map<string, RawRow[]>): Promise<Recipe
   ]);
 
   // --- lookup tables (existing records keyed by id; file-only records by "new:<name>")
-  type PrepInfo = { key: string; name: string; yieldUnit: string; existingId?: string };
+  type PrepInfo = { key: string; name: string; yieldUnit: string; conv: Conversion; existingId?: string };
   type MenuInfo = { key: string; name: string; existingId?: string };
   const prepsByName = new Map<string, PrepInfo>();
   const prepsByCode = new Map<string, PrepInfo>();
   for (const p of dbPreps) {
-    const info = { key: p.id, name: p.name, yieldUnit: p.yieldUnit, existingId: p.id };
+    const info = { key: p.id, name: p.name, yieldUnit: p.yieldUnit, conv: prepConversion(p), existingId: p.id };
     prepsByName.set(lc(p.name), info);
     if (p.code) prepsByCode.set(lc(p.code), info);
   }
@@ -78,8 +80,15 @@ export async function planRecipes(sheets: Map<string, RawRow[]>): Promise<Recipe
     const yuRaw = str(pick(v, "yield unit", "unit"));
     const yu = parseUnit(yuRaw);
     const notes = str(pick(v, "notes", "method")) ?? null;
+    const dens = toNumber(pick(v, "density", "g per ml"));
+    const pq = toNumber(pick(v, "piece size", "piece weight"));
+    const puRaw = str(pick(v, "piece unit"));
+    const pu = parseUnit(puRaw);
     const cells = ["Prep Items", name ?? "", `Batch makes ${yq ?? "?"} ${yuRaw ?? "?"}`];
     const errs: string[] = [];
+    if (dens !== undefined && (Number.isNaN(dens) || dens <= 0)) errs.push("Density must be a number above zero");
+    if (pq !== undefined && (Number.isNaN(pq) || pq <= 0)) errs.push("Piece Size must be a number above zero");
+    if (pq !== undefined && (!pu || UNITS[pu].dimension === "count")) errs.push("Piece Unit must be a weight or volume unit, e.g. g");
     if (!name) errs.push("Name is required");
     if (yq === undefined || Number.isNaN(yq) || yq <= 0) errs.push("Yield Qty must be a number above zero");
     if (!yu) errs.push(yuRaw ? `Unknown yield unit "${yuRaw}"` : "Yield Unit is required");
@@ -98,21 +107,22 @@ export async function planRecipes(sheets: Map<string, RawRow[]>): Promise<Recipe
       rows.push({ rowNumber: r.rowNumber, status: "error", messages: errs, cells });
       continue;
     }
-    const data = { name: name!, code, category, yieldQty: yq!, yieldUnit: yu!, notes };
+    const data = { name: name!, code, category, yieldQty: yq!, yieldUnit: yu!, density: dens ?? 1, pieceQty: pq ?? null, pieceUnit: pq !== undefined ? pu : null, notes };
     const existing = match?.existingId ? dbPreps.find((p) => p.id === match.existingId) : undefined;
     let status: RowStatus = "new";
     const messages: string[] = [];
     if (existing) {
       const same = existing.name === data.name && (existing.code ?? null) === code && (existing.category ?? null) === category &&
-        Number(existing.yieldQty) === data.yieldQty && existing.yieldUnit === data.yieldUnit && (existing.notes ?? null) === notes;
+        Number(existing.yieldQty) === data.yieldQty && existing.yieldUnit === data.yieldUnit && (existing.notes ?? null) === notes &&
+        Number(existing.density) === data.density && (existing.pieceQty == null ? null : Number(existing.pieceQty)) === data.pieceQty && (existing.pieceUnit ?? null) === data.pieceUnit;
       status = same ? "unchanged" : "update";
-      if (dimOf(existing.yieldUnit) !== dimOf(data.yieldUnit)) {
-        rows.push({ rowNumber: r.rowNumber, status: "error", messages: [`Yield unit can't change from ${existing.yieldUnit} to ${data.yieldUnit} (different kind)`], cells });
+      if (!canConvert(existing.yieldUnit, data.yieldUnit, data)) {
+        rows.push({ rowNumber: r.rowNumber, status: "error", messages: [`Yield unit can't change from ${existing.yieldUnit} to ${data.yieldUnit}. ${conversionHint(existing.yieldUnit, data.yieldUnit)}`], cells });
         continue;
       }
     }
     const key = existing?.id ?? `new:${lc(data.name)}`;
-    const info: PrepInfo = { key, name: data.name, yieldUnit: data.yieldUnit, existingId: existing?.id };
+    const info: PrepInfo = { key, name: data.name, yieldUnit: data.yieldUnit, conv: data, existingId: existing?.id };
     prepsByName.set(lc(data.name), info);
     if (code) prepsByCode.set(lc(code), info);
     if (status !== "unchanged") preps.push({ key, id: existing?.id, data });
@@ -206,7 +216,7 @@ export async function planRecipes(sheets: Map<string, RawRow[]>): Promise<Recipe
 
     // Component
     let line: LineOp | undefined;
-    let compDim: string | null = null;
+    let comp: { unit: string; conv: Conversion } | null = null;
     if (!compName) errs.push("Component is required");
     else {
       const ing = ingByKey.get(lc(compName));
@@ -215,16 +225,16 @@ export async function planRecipes(sheets: Map<string, RawRow[]>): Promise<Recipe
       const wantPrep = compType?.startsWith("prep") || compType?.startsWith("sub");
       if (ing && (wantIng || (!wantPrep && !prep))) {
         line = { ingredientId: ing.id, prepKey: null, quantity: 0, unit: "", notes };
-        compDim = dimOf(ing.recipeUnit);
+        comp = { unit: ing.recipeUnit, conv: ingredientConversion(ingredientInput(ing)) };
       } else if (prep && (wantPrep || !ing)) {
         line = { ingredientId: null, prepKey: prep.key, quantity: 0, unit: "", notes };
-        compDim = dimOf(prep.yieldUnit);
+        comp = { unit: prep.yieldUnit, conv: prep.conv };
       } else if (ing && prep) errs.push(`"${compName}" is both an ingredient and a prep item. Fill Component Type`);
       else errs.push(`Unknown component "${compName}". Add it as an ingredient or prep item first`);
     }
     if (qty === undefined || Number.isNaN(qty) || qty <= 0) errs.push("Quantity must be a number above zero");
     if (!unit) errs.push(unitRaw ? `Unknown unit "${unitRaw}"` : "Unit is required");
-    else if (compDim && dimOf(unit) !== compDim) errs.push(`${compName} is measured by ${compDim}, so ${unit} can't be used`);
+    else if (comp && !canConvert(unit, comp.unit, comp.conv)) errs.push(`${compName}: ${conversionHint(unit, comp.unit)}`);
     if (owner && line?.prepKey && owner.kind === "prep" && line.prepKey === owner.key) errs.push("A prep item can't use itself");
 
     if (errs.length || !owner || !line) {

@@ -5,7 +5,10 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { dbError } from "@/lib/forms";
 import { findCycle } from "@/lib/recipe-cost";
-import { isUnit, UNITS } from "@/lib/units";
+import { canConvert, conversionHint, isUnit, UNITS } from "@/lib/units";
+import { ingredientConversion } from "@/lib/costing";
+import { ingredientInput } from "@/lib/prices";
+import { prepConversion } from "@/lib/recipe-data";
 
 const lineSchema = z.object({
   ingredientId: z.string().nullish(),
@@ -24,6 +27,9 @@ const prepSchema = z.object({
   category: text(),
   yieldQty: z.number().positive("Batch yield must be more than zero"),
   yieldUnit: z.string().refine(isUnit, "Choose a yield unit"),
+  density: z.number().min(0.01, "Density must be above 0").max(50).default(1),
+  pieceQty: z.number().positive().nullish(),
+  pieceUnit: z.string().nullish(),
   notes: text(1000),
   active: z.boolean(),
   lines: z.array(lineSchema).max(200),
@@ -34,6 +40,7 @@ const menuSchema = z.object({
   code: text(30),
   category: text(),
   description: text(1000),
+  targetFoodCostPct: z.number().min(1, "Target must be 1-100").max(100, "Target must be 1-100").nullable().default(null),
   active: z.boolean(),
   restaurantIds: z.array(z.string()),
   lines: z.array(lineSchema).max(200),
@@ -56,9 +63,9 @@ async function checkLines(lines: LineInput[]): Promise<string | null> {
     const comp = l.ingredientId ? ingMap.get(l.ingredientId) : prepMap.get(l.prepId!);
     if (!comp) return `Line ${n + 1}: that ingredient or prep item no longer exists`;
     const baseUnit = "recipeUnit" in comp ? comp.recipeUnit : comp.yieldUnit;
+    const conv = "recipeUnit" in comp ? ingredientConversion(ingredientInput(comp)) : prepConversion(comp);
     if (!isUnit(l.unit)) return `Line ${n + 1}: unknown unit "${l.unit}"`;
-    if (isUnit(baseUnit) && UNITS[l.unit].dimension !== UNITS[baseUnit].dimension)
-      return `Line ${n + 1}: ${comp.name} is measured by ${UNITS[baseUnit].dimension}, so ${l.unit} can't be used`;
+    if (!canConvert(l.unit, baseUnit, conv)) return `Line ${n + 1}: ${comp.name}: ${conversionHint(l.unit, baseUnit)}`;
   }
   return null;
 }
@@ -76,7 +83,9 @@ const lineRows = (lines: LineInput[]) =>
 export async function savePrepItem(id: string | null, input: unknown): Promise<Result> {
   const parsed = prepSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const { lines, ...d } = parsed.data;
+  const { lines, ...rest } = parsed.data;
+  const d = { ...rest, pieceQty: rest.pieceQty ?? null, pieceUnit: rest.pieceQty ? (rest.pieceUnit ?? null) : null };
+  if (d.pieceUnit && (!isUnit(d.pieceUnit) || UNITS[d.pieceUnit].dimension === "count")) return { error: "Piece size must be a weight or volume, e.g. 250 g" };
   const lineErr = await checkLines(lines);
   if (lineErr) return { error: lineErr };
 
@@ -85,11 +94,11 @@ export async function savePrepItem(id: string | null, input: unknown): Promise<R
     const graph = new Map(all.map((p) => [p.id, { name: p.name, lines: p.lines.map((l) => ({ prepId: l.componentPrepId })) }]));
     const cycle = findCycle(id, lines, graph);
     if (cycle) return { error: `That would make a circular recipe: ${cycle.join(" → ")}` };
-    // A prep already used elsewhere must keep the same kind of yield unit.
-    const current = all.find((p) => p.id === id);
-    if (current && UNITS[current.yieldUnit as keyof typeof UNITS]?.dimension !== UNITS[d.yieldUnit as keyof typeof UNITS].dimension) {
-      const used = await db.recipeLine.count({ where: { componentPrepId: id } });
-      if (used) return { error: `This prep item is used in ${used} recipe line(s) by ${current.yieldUnit}, so its yield unit must stay a ${UNITS[current.yieldUnit as keyof typeof UNITS]?.dimension} unit` };
+    // Recipes that already use this prep item must still be convertible.
+    const usedIn = await db.recipeLine.findMany({ where: { componentPrepId: id }, include: { menuItem: true, prepItem: true } });
+    const broken = usedIn.find((l) => !canConvert(l.unit, d.yieldUnit, d));
+    if (broken) {
+      return { error: `${broken.menuItem?.name ?? broken.prepItem?.name} uses this prep item in ${broken.unit}, which can't be converted to ${d.yieldUnit}. ${conversionHint(broken.unit, d.yieldUnit)}.` };
     }
   }
 

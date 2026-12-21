@@ -19,6 +19,8 @@ export async function saveIngredient(id: string | null, _prev: FormState, formDa
     code: d.code?.toUpperCase() ?? null,
     category: d.category ?? null,
     notes: d.notes ?? null,
+    pieceQty: d.pieceQty ?? null,
+    pieceUnit: d.pieceUnit ?? null,
     active: id ? raw.active === "on" : true,
   };
   let savedId = id;

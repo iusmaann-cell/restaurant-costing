@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
 import { addSheet, workbookResponse } from "@/lib/excel";
 import { costFor, currentPrices } from "@/lib/prices";
+import { packLabel } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -17,11 +18,16 @@ export async function GET() {
     "Ingredients",
     [
       { header: "Name*", key: "name", width: 28 }, { header: "Code", key: "code", width: 12 }, { header: "Category", key: "category", width: 16 },
-      { header: "Purchase Unit", key: "purchaseUnit", width: 14 }, { header: "Pack Size*", key: "packSize", width: 11 }, { header: "Pack Unit*", key: "packUnit", width: 11 },
-      { header: "Recipe Unit*", key: "recipeUnit", width: 12 }, { header: "Yield %", key: "yieldPct", width: 9 }, { header: "Notes", key: "notes", width: 30 },
+      { header: "Purchase Unit", key: "purchaseUnit", width: 14 }, { header: "Items per Pack", key: "packCount", width: 13 }, { header: "Pack Size*", key: "packSize", width: 11 }, { header: "Pack Unit*", key: "packUnit", width: 11 },
+      { header: "Recipe Unit*", key: "recipeUnit", width: 12 }, { header: "Yield %", key: "yieldPct", width: 9 },
+      { header: "Density", key: "density", width: 9 }, { header: "Piece Size", key: "pieceQty", width: 11 }, { header: "Piece Unit", key: "pieceUnit", width: 10 },
+      { header: "Notes", key: "notes", width: 30 },
       { header: "Active", key: "active", width: 8 },
     ],
-    ingredients.map((i) => ({ ...i, packSize: Number(i.packSize), yieldPct: Number(i.yieldPct), active: i.active ? "Yes" : "No" })),
+    ingredients.map((i) => ({
+      ...i, packCount: Number(i.packCount), packSize: Number(i.packSize), yieldPct: Number(i.yieldPct), density: Number(i.density),
+      pieceQty: i.pieceQty == null ? null : Number(i.pieceQty), active: i.active ? "Yes" : "No",
+    })),
   );
   for (const r of restaurants) {
     const prices = await currentPrices(r.id);
@@ -39,7 +45,7 @@ export async function GET() {
         const p = prices.get(i.id);
         const c = costFor(p?.price, i);
         return {
-          name: i.name, category: i.category, unit: `${i.purchaseUnit} of ${Number(i.packSize)} ${i.packUnit}`,
+          name: i.name, category: i.category, unit: packLabel(i),
           price: p?.price ?? null, date: p?.effectiveDate ?? null, supplier: p?.supplierName ?? null, recipeUnit: i.recipeUnit,
           cpu: c?.costPerRecipeUnit ?? null, eff: c?.effectiveCostPerRecipeUnit ?? null,
           change: p?.changePct != null ? Math.round(p.changePct * 10) / 10 : null,

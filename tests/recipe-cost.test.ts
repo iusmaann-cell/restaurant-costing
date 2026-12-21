@@ -22,8 +22,8 @@ describe("RecipeCoster", () => {
   const c = new RecipeCoster(ingredients, preps);
 
   it("costs nested prep items", () => {
-    expect(c.prepCost("gravy").costPerBase).toBeCloseTo(0.25);
-    expect(c.prepCost("masala").costPerBase).toBeCloseTo(0.375);
+    expect(c.prepCost("gravy").costPerUnit).toBeCloseTo(250); // per kg
+    expect(c.prepCost("masala").costPerUnit).toBeCloseTo(0.375); // per g
   });
 
   it("costs a menu item with unit conversion", () => {
@@ -45,10 +45,24 @@ describe("RecipeCoster", () => {
     expect(r.lines[0].cost).toBeCloseTo(5);
   });
 
-  it("rejects wrong unit kinds", () => {
-    const r = c.costLines([{ ingredientId: "oil", quantity: 10, unit: "g" }]);
-    expect(r.errors[0]).toMatch(/volume/);
+  it("rejects pieces without a piece size", () => {
+    const r = c.costLines([{ ingredientId: "oil", quantity: 2, unit: "pcs" }]);
+    expect(r.errors[0]).toMatch(/piece/);
     expect(r.total).toBe(0);
+  });
+
+  it("converts with density and piece size", () => {
+    const c2 = new RecipeCoster(
+      [
+        { id: "oil", name: "Oil", recipeUnit: "ml", effectiveCostPerRecipeUnit: 0.5, conv: { density: 0.92 } },
+        { id: "leg", name: "Chicken leg", recipeUnit: "g", effectiveCostPerRecipeUnit: 1, conv: { pieceQty: 150, pieceUnit: "g" } },
+      ],
+      [],
+    );
+    // 92 g of oil = 100 ml -> 50
+    expect(c2.costLines([{ ingredientId: "oil", quantity: 92, unit: "g" }]).total).toBeCloseTo(50);
+    // 2 legs = 300 g -> 300
+    expect(c2.costLines([{ ingredientId: "leg", quantity: 2, unit: "pcs" }]).total).toBeCloseTo(300);
   });
 
   it("does not loop forever on circular preps", () => {
@@ -59,7 +73,9 @@ describe("RecipeCoster", () => {
   it("lineCost works from a component cost", () => {
     const comp = c.prepCost("gravy");
     expect(lineCost(comp, 1, "kg").cost).toBeCloseTo(250);
-    expect(lineCost(comp, 1, "l").error).toMatch(/weight/);
+    // weight <-> volume uses density (default 1 g/ml)
+    expect(lineCost(comp, 1, "l").cost).toBeCloseTo(250);
+    expect(lineCost(comp, 1, "pcs").error).toMatch(/piece/);
   });
 });
 

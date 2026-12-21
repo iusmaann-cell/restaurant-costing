@@ -2,7 +2,7 @@
 // ingredients (with their current effective cost at one restaurant) and the
 // prep items (with their recipe lines). Works the same on server and client.
 
-import { isUnit, UNITS, type Dimension } from "./units";
+import { conversionHint, convertWith, isUnit, UNIT_CODES, type Conversion } from "./units";
 
 export type CostIngredient = {
   id: string;
@@ -10,6 +10,7 @@ export type CostIngredient = {
   recipeUnit: string;
   /** Cost of one USABLE recipe unit after yield, or null if no price. */
   effectiveCostPerRecipeUnit: number | null;
+  conv?: Conversion;
 };
 
 export type CostLine = {
@@ -24,6 +25,7 @@ export type CostPrep = {
   name: string;
   yieldQty: number;
   yieldUnit: string;
+  conv?: Conversion;
   lines: CostLine[];
 };
 
@@ -50,15 +52,14 @@ export type RecipeResult = {
 export type ComponentCost = {
   key: string; // "i:<id>" or "p:<id>"
   name: string;
-  dimension: Dimension | null;
-  /** Cost of one base unit (1 g, 1 ml or 1 pcs), or null when unknown. */
-  costPerBase: number | null;
+  /** The unit costs are expressed in (recipe unit / yield unit). */
+  unit: string;
+  /** Cost of one `unit`, or null when unknown. Partial when prices are missing. */
+  costPerUnit: number | null;
+  conv: Conversion;
   missing: string[];
   errors: string[];
 };
-
-const dim = (u: string): Dimension | null => (isUnit(u) ? UNITS[u].dimension : null);
-const toBase = (qty: number, u: string) => (isUnit(u) ? qty * UNITS[u].toBase : NaN);
 
 export class RecipeCoster {
   private ingredients: Map<string, CostIngredient>;
@@ -76,20 +77,17 @@ export class RecipeCoster {
     const hit = this.memo.get(key);
     if (hit) return hit;
     const ing = this.ingredients.get(id);
-    let res: ComponentCost;
-    if (!ing) res = { key, name: "(deleted ingredient)", dimension: null, costPerBase: null, missing: [], errors: ["Ingredient not found"] };
-    else {
-      const d = dim(ing.recipeUnit);
-      const per = ing.effectiveCostPerRecipeUnit;
-      res = {
-        key,
-        name: ing.name,
-        dimension: d,
-        costPerBase: per == null || !isUnit(ing.recipeUnit) ? null : per / UNITS[ing.recipeUnit].toBase,
-        missing: per == null ? [ing.name] : [],
-        errors: [],
-      };
-    }
+    const res: ComponentCost = ing
+      ? {
+          key,
+          name: ing.name,
+          unit: ing.recipeUnit,
+          costPerUnit: ing.effectiveCostPerRecipeUnit,
+          conv: ing.conv ?? {},
+          missing: ing.effectiveCostPerRecipeUnit == null ? [ing.name] : [],
+          errors: [],
+        }
+      : { key, name: "(deleted ingredient)", unit: "g", costPerUnit: null, conv: {}, missing: [], errors: ["Ingredient not found"] };
     this.memo.set(key, res);
     return res;
   }
@@ -99,22 +97,23 @@ export class RecipeCoster {
     const hit = this.memo.get(key);
     if (hit) return hit;
     const prep = this.preps.get(id);
-    if (!prep) return { key, name: "(deleted prep item)", dimension: null, costPerBase: null, missing: [], errors: ["Prep item not found"] };
+    if (!prep) return { key, name: "(deleted prep item)", unit: "g", costPerUnit: null, conv: {}, missing: [], errors: ["Prep item not found"] };
     if (this.visiting.has(id)) {
-      return { key, name: prep.name, dimension: dim(prep.yieldUnit), costPerBase: null, missing: [], errors: [`"${prep.name}" uses itself (circular recipe)`] };
+      return { key, name: prep.name, unit: prep.yieldUnit, costPerUnit: null, conv: prep.conv ?? {}, missing: [], errors: [`"${prep.name}" uses itself (circular recipe)`] };
     }
     this.visiting.add(id);
     const r = this.costLines(prep.lines);
     this.visiting.delete(id);
-    const yieldBase = toBase(prep.yieldQty, prep.yieldUnit);
     const errors = [...r.errors];
-    if (!(yieldBase > 0)) errors.push(`"${prep.name}" has no valid batch yield`);
+    const okYield = prep.yieldQty > 0 && isUnit(prep.yieldUnit);
+    if (!okYield) errors.push(`"${prep.name}" has no valid batch yield`);
     if (prep.lines.length === 0) errors.push(`"${prep.name}" has no recipe yet`);
     const res: ComponentCost = {
       key,
       name: prep.name,
-      dimension: dim(prep.yieldUnit),
-      costPerBase: errors.length || !(yieldBase > 0) ? null : r.total / yieldBase,
+      unit: prep.yieldUnit,
+      costPerUnit: errors.length || !okYield ? null : r.total / prep.yieldQty,
+      conv: prep.conv ?? {},
       missing: r.missing,
       errors,
     };
@@ -125,7 +124,7 @@ export class RecipeCoster {
   component(line: { ingredientId?: string | null; prepId?: string | null }): ComponentCost {
     if (line.ingredientId) return this.ingredientCost(line.ingredientId);
     if (line.prepId) return this.prepCost(line.prepId);
-    return { key: "", name: "(nothing selected)", dimension: null, costPerBase: null, missing: [], errors: ["Line has no component"] };
+    return { key: "", name: "(nothing selected)", unit: "g", costPerUnit: null, conv: {}, missing: [], errors: ["Line has no component"] };
   }
 
   /** Cost a list of lines (a menu item's recipe or one prep batch). */
@@ -137,18 +136,9 @@ export class RecipeCoster {
     for (const l of lines) {
       const c = this.component(l);
       c.missing.forEach((m) => missing.add(m));
-      let error: string | undefined;
-      if (c.errors.length) error = c.errors[0];
-      else if (!isUnit(l.unit)) error = `Unknown unit "${l.unit}"`;
-      else if (c.dimension && UNITS[l.unit].dimension !== c.dimension)
-        error = `${c.name} is measured by ${c.dimension}, not ${UNITS[l.unit].dimension} (${l.unit})`;
-      else if (!(l.quantity > 0)) error = "Quantity must be more than zero";
-      let cost: number | null = null;
-      if (!error && c.costPerBase != null) {
-        cost = toBase(l.quantity, l.unit) * c.costPerBase;
-        total += cost;
-      }
-      if (error) errors.push(error);
+      const { cost, error } = lineCost(c, l.quantity, l.unit);
+      if (cost != null) total += cost;
+      if (error) errors.push(`${c.name}: ${error}`);
       out.push({
         kind: l.ingredientId ? "ingredient" : "prep",
         componentId: (l.ingredientId ?? l.prepId) || "",
@@ -162,17 +152,36 @@ export class RecipeCoster {
     const missingList = [...missing].sort();
     return { total, missing: missingList, errors: [...new Set(errors)], lines: out, complete: missingList.length === 0 && errors.length === 0 };
   }
+
+  /** Every ingredient used anywhere in these lines (through nested preps), with its cost per unit. */
+  ingredientsUsed(lines: CostLine[], acc = new Map<string, ComponentCost>(), seen = new Set<string>()): Map<string, ComponentCost> {
+    for (const l of lines) {
+      if (l.ingredientId) acc.set(l.ingredientId, this.ingredientCost(l.ingredientId));
+      else if (l.prepId && !seen.has(l.prepId)) {
+        seen.add(l.prepId);
+        const p = this.preps.get(l.prepId);
+        if (p) this.ingredientsUsed(p.lines, acc, seen);
+      }
+    }
+    return acc;
+  }
 }
 
-/** Line cost from a precomputed component cost (used by the client-side builder). */
+/** Cost of `quantity` `unit` of a component (also used by the client-side builder). */
 export function lineCost(c: ComponentCost | undefined, quantity: number, unit: string): { cost: number | null; error?: string } {
   if (!c) return { cost: null, error: "Choose an ingredient or prep item" };
   if (c.errors.length) return { cost: null, error: c.errors[0] };
   if (!isUnit(unit)) return { cost: null, error: `Unknown unit "${unit}"` };
-  if (c.dimension && UNITS[unit].dimension !== c.dimension) return { cost: null, error: `Use a ${c.dimension} unit` };
+  const inCompUnit = convertWith(quantity, unit, c.unit, c.conv);
+  if (inCompUnit == null) return { cost: null, error: conversionHint(unit, c.unit) };
   if (!(quantity > 0)) return { cost: null };
-  if (c.costPerBase == null) return { cost: null };
-  return { cost: toBase(quantity, unit) * c.costPerBase };
+  if (c.costPerUnit == null) return { cost: null };
+  return { cost: inCompUnit * c.costPerUnit };
+}
+
+/** Units a component can be measured in, given its conversions. */
+export function unitsForComponent(c: Pick<ComponentCost, "unit" | "conv">): string[] {
+  return UNIT_CODES.filter((u) => convertWith(1, u, c.unit, c.conv) != null);
 }
 
 /**

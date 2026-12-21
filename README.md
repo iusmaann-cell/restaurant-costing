@@ -2,7 +2,7 @@
 
 Costing and price-setting app for multiple restaurants. Ingredient prices drive
 recipe costs, recipe costs drive menu prices. See the 5-phase plan for the
-roadmap; this repo currently contains **phases 1 and 2**.
+roadmap; this repo currently contains **phases 1 to 3**.
 
 ## Phase 1 features
 
@@ -28,6 +28,26 @@ roadmap; this repo currently contains **phases 1 and 2**.
 - Excel upload for prep items, menu items and recipes (one workbook, three
   sheets), plus download of current recipes for edit-and-reupload
 - Menu cost export per restaurant (summary, line breakdown, prep costs)
+
+## Unit conversions
+
+Each ingredient has a purchase unit holding N items of a size (a carton of
+10 × 1.5 kg), a recipe unit in any kind of unit, a density (g per ml, default
+1) for weight ↔ volume, and an optional piece size (1 pcs = 150 g) for
+count ↔ weight/volume. For a pack of several items, one piece defaults to one
+item. Prep items have the same density and piece settings.
+
+## Phase 3 features
+
+- Per-restaurant GST %, whether menu prices include GST, and a rounding rule
+  (round up / nearest / end in 9, to a step such as 10 or 100)
+- Target food cost % per restaurant, per menu category, and per item
+- Menu pricing screen: cost now, current price, food cost %, cost change since
+  the price was set, suggested price, and bulk price entry
+- Every saved price keeps a frozen snapshot of the recipe cost and the
+  ingredient prices used; snapshot page compares it with today
+- Price history per item; dashboard list of items above target
+- Excel template/export and upload for menu prices
 
 ## Stack
 

@@ -12,7 +12,7 @@ const STATUS: Record<RowStatus, { label: string; cls: string }> = {
   error: { label: "Error", cls: "bg-red-100 text-red-800" },
 };
 
-type Kind = "ingredients" | "prices" | "recipes";
+type Kind = "ingredients" | "prices" | "recipes" | "menu-prices";
 
 export function ImportWizard({ restaurants, initialKind = "ingredients" }: { restaurants: { id: string; name: string }[]; initialKind?: Kind }) {
   const [kind, setKind] = useState<Kind>(initialKind);
@@ -48,7 +48,7 @@ export function ImportWizard({ restaurants, initialKind = "ingredients" }: { res
       const res = await commitImport(formData());
       if (res.error) setMsg({ error: res.error });
       else {
-        setMsg({ ok: kind === "prices" ? `Done: ${res.created} prices saved.` : `Done: ${res.created} added, ${res.updated} updated.` });
+        setMsg({ ok: kind === "prices" || kind === "menu-prices" ? `Done: ${res.created} prices saved.` : `Done: ${res.created} added, ${res.updated} updated.` });
         setPreview(null);
         setFile(null);
         if (fileRef.current) fileRef.current.value = "";
@@ -63,9 +63,9 @@ export function ImportWizard({ restaurants, initialKind = "ingredients" }: { res
     <div className="space-y-6">
       <section className="card space-y-4">
         <div className="flex flex-wrap gap-2">
-          {(["ingredients", "prices", "recipes"] as const).map((k) => (
+          {(["ingredients", "prices", "recipes", "menu-prices"] as const).map((k) => (
             <button key={k} className={kind === k ? "btn" : "btn-secondary"} onClick={() => { setKind(k); reset(); }}>
-              {k === "ingredients" ? "1. Ingredients" : k === "prices" ? "2. Prices" : "3. Menu & recipes"}
+              {{ ingredients: "1. Ingredients", prices: "2. Ingredient prices", recipes: "3. Menu & recipes", "menu-prices": "4. Menu prices" }[k]}
             </button>
           ))}
         </div>
@@ -74,6 +74,16 @@ export function ImportWizard({ restaurants, initialKind = "ingredients" }: { res
             Add or update the shared ingredient list: names, categories, purchase units, recipe units and yield.{" "}
             <a className="link" href="/api/templates/ingredients">Download the ingredients template</a>.
           </p>
+        ) : kind === "menu-prices" ? (
+          <div className="space-y-3 text-sm text-stone-600">
+            <p>Set menu prices in Excel. The template lists every item sold at the restaurant with its cost now, current price, food cost % and suggested price. Fill the New Price column; blank rows are skipped. Each saved price keeps a snapshot of its cost.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <select className="input w-auto" value={restaurantId} onChange={(e) => { setRestaurantId(e.target.value); reset(); }}>
+                {restaurants.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <a className="btn-secondary" href={`/api/templates/menu-prices?restaurant=${restaurantId}`}>Download menu prices template</a>
+            </div>
+          </div>
         ) : kind === "recipes" ? (
           <div className="space-y-2 text-sm text-stone-600">
             <p>

@@ -13,7 +13,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader title="Bulk upload" subtitle="Download a template, fill it in Excel, then upload it. You see every row checked before anything is saved." />
-      <ImportWizard restaurants={restaurants.map((r) => ({ id: r.id, name: r.name }))} initialKind={kind === "prices" || kind === "recipes" ? kind : "ingredients"} />
+      <ImportWizard restaurants={restaurants.map((r) => ({ id: r.id, name: r.name }))} initialKind={kind === "prices" || kind === "recipes" || kind === "menu-prices" ? kind : "ingredients"} />
       {logs.length > 0 && (
         <section className="card mt-6 overflow-x-auto">
           <h2 className="mb-3 font-semibold">Recent uploads</h2>

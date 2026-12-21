@@ -8,6 +8,7 @@ import { CostCell } from "@/components/CostCell";
 import { editorData, lineKey } from "@/lib/recipe-pages";
 import { menuCategories } from "@/lib/queries";
 import { loadCosting } from "@/lib/recipe-data";
+import { MenuPriceHistory } from "@/components/MenuPriceHistory";
 
 export default async function MenuItemPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restaurant?: string }> }) {
   const { id } = await params;
@@ -38,6 +39,7 @@ export default async function MenuItemPage({ params, searchParams }: { params: P
         initial={{
           id: item.id, name: item.name, code: item.code ?? "", category: item.category ?? "", notes: item.description ?? "", active: item.active,
           restaurantIds: item.restaurants.map((r) => r.restaurantId),
+          targetFoodCostPct: item.targetFoodCostPct == null ? "" : String(Number(item.targetFoodCostPct)),
           lines: item.lines.map((l) => ({ componentKey: lineKey(l), quantity: Number(l.quantity), unit: l.unit, notes: l.notes })),
         }}
         options={d.options}
@@ -45,6 +47,7 @@ export default async function MenuItemPage({ params, searchParams }: { params: P
         restaurants={d.restaurants}
         costContext={d.costContext}
       />
+      <MenuPriceHistory menuItemId={item.id} currentCosts={new Map(perRestaurant.map((x) => [x.restaurant.id, x.result.total]))} />
       {perRestaurant.length > 1 && (
         <section className="card mt-6 overflow-x-auto">
           <h2 className="mb-2 font-semibold">Cost by restaurant</h2>

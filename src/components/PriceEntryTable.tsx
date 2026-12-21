@@ -8,7 +8,8 @@ import { Change } from "./Change";
 
 export type PriceEntryRow = {
   id: string; name: string; category: string | null; purchaseUnit: string;
-  packSize: number; packUnit: string; recipeUnit: string; yieldPct: number;
+  packCount: number; packSize: number; packUnit: string; recipeUnit: string; yieldPct: number;
+  density: number; pieceQty?: number | null; pieceUnit?: string | null; packLabel: string;
   currentPrice: number | null; currentDate: string | null;
 };
 
@@ -100,7 +101,7 @@ export function PriceEntryTable(props: {
               return (
                 <tr key={r.id} className={has ? "bg-emerald-50/50" : ""}>
                   <td><span className="font-medium">{r.name}</span>{r.category && <span className="ml-2 text-xs text-stone-400">{r.category}</span>}</td>
-                  <td className="whitespace-nowrap">{r.purchaseUnit} of {r.packSize} {r.packUnit}</td>
+                  <td className="whitespace-nowrap">{r.packLabel}</td>
                   <td className="num">{r.currentPrice != null ? money(r.currentPrice, props.currency) : <span className="text-amber-700">No price</span>}</td>
                   <td className="whitespace-nowrap text-stone-500">{r.currentDate ?? "—"}</td>
                   <td>

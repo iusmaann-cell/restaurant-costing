@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { ingredientCost, pctChange } from "./costing";
+import { ingredientCost, pctChange, type IngredientCostInput } from "./costing";
 
 export type CurrentPrice = {
   ingredientId: string;
@@ -50,18 +50,29 @@ export async function currentPrices(restaurantId: string): Promise<Map<string, C
   return map;
 }
 
-export function costFor(
-  price: number | undefined,
-  ing: { packSize: unknown; packUnit: string; recipeUnit: string; yieldPct: unknown },
-) {
+type IngredientRow = {
+  packCount?: unknown; packSize: unknown; packUnit: string; recipeUnit: string; yieldPct: unknown;
+  density?: unknown; pieceQty?: unknown; pieceUnit?: string | null;
+};
+
+/** Plain-number pack/conversion fields from a Prisma ingredient row. */
+export function ingredientInput(ing: IngredientRow): IngredientCostInput {
+  return {
+    packCount: ing.packCount == null ? 1 : Number(ing.packCount),
+    packSize: Number(ing.packSize),
+    packUnit: ing.packUnit,
+    recipeUnit: ing.recipeUnit,
+    yieldPct: Number(ing.yieldPct),
+    density: ing.density == null ? 1 : Number(ing.density),
+    pieceQty: ing.pieceQty == null ? null : Number(ing.pieceQty),
+    pieceUnit: ing.pieceUnit ?? null,
+  };
+}
+
+export function costFor(price: number | undefined, ing: IngredientRow) {
   if (price == null) return null;
   try {
-    return ingredientCost(price, {
-      packSize: Number(ing.packSize),
-      packUnit: ing.packUnit,
-      recipeUnit: ing.recipeUnit,
-      yieldPct: Number(ing.yieldPct),
-    });
+    return ingredientCost(price, ingredientInput(ing));
   } catch {
     return null;
   }

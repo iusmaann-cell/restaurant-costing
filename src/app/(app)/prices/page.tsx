@@ -4,9 +4,9 @@ import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
 import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { PriceEntryTable } from "@/components/PriceEntryTable";
-import { currentPrices } from "@/lib/prices";
+import { currentPrices, ingredientInput } from "@/lib/prices";
 import { pickRestaurant } from "@/lib/queries";
-import { date, isoDate } from "@/lib/format";
+import { date, isoDate, packLabel } from "@/lib/format";
 
 export default async function PricesPage({ searchParams }: { searchParams: Promise<{ restaurant?: string }> }) {
   const sp = await searchParams;
@@ -39,7 +39,7 @@ export default async function PricesPage({ searchParams }: { searchParams: Promi
           const p = prices.get(i.id);
           return {
             id: i.id, name: i.name, category: i.category, purchaseUnit: i.purchaseUnit,
-            packSize: Number(i.packSize), packUnit: i.packUnit, recipeUnit: i.recipeUnit, yieldPct: Number(i.yieldPct),
+            ...ingredientInput(i), packCount: Number(i.packCount), density: Number(i.density), packLabel: packLabel(i),
             currentPrice: p?.price ?? null, currentDate: p ? date(p.effectiveDate) : null,
           };
         })}
