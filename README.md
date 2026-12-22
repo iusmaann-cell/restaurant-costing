@@ -75,6 +75,13 @@ item. Prep items have the same density and piece settings.
   their restaurants), Price entry (only ingredient prices for their
   restaurants). Username `admin` + `ADMIN_PASSWORD` is always an owner.
 
+## Screens and navigation
+
+- One web app for computer and phone. `src/lib/nav.ts` lists the sections, tabs and phone bottom tabs for each role
+- The restaurant chosen in the header is kept in the `restaurant` cookie and applies to every screen
+- Colors, fonts and shared classes (`btn`, `card`, `table-stack`, `save-bar`) are in `src/app/globals.css`
+- Red means above target food cost. The mark on each food cost bar is the target
+
 ## Stack
 
 Next.js 15 (App Router, server actions) · PostgreSQL · Prisma 7 (pg driver

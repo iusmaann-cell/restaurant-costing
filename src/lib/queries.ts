@@ -1,5 +1,7 @@
+import { cookies } from "next/headers";
 import { db } from "./db";
 import { allowedRestaurantIds, getSession } from "./auth";
+import { RESTAURANT_COOKIE } from "./restaurant-cookie";
 
 export async function ingredientCategories(): Promise<string[]> {
   const rows = await db.ingredient.findMany({
@@ -17,10 +19,11 @@ export async function activeRestaurants() {
   return db.restaurant.findMany({ where: { active: true, ...(allowed ? { id: { in: allowed } } : {}) }, orderBy: { name: "asc" } });
 }
 
-/** Restaurant from ?restaurant=, or the first active one. */
+/** Restaurant from ?restaurant=, else the one last picked in the header, else the first active one. */
 export async function pickRestaurant(id: string | undefined) {
   const restaurants = await activeRestaurants();
-  const selected = restaurants.find((r) => r.id === id) ?? restaurants[0] ?? null;
+  const saved = (await cookies()).get(RESTAURANT_COOKIE)?.value;
+  const selected = restaurants.find((r) => r.id === id) ?? restaurants.find((r) => r.id === saved) ?? restaurants[0] ?? null;
   return { restaurants, selected };
 }
 

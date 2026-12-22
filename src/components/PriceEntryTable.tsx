@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { saveBulkPrices } from "@/actions/ingredients";
 import { ingredientCost, pctChange } from "@/lib/costing";
-import { money, unitMoney } from "@/lib/format";
+import { money, num, unitMoney } from "@/lib/format";
 import { Change } from "./Change";
 
 export type PriceEntryRow = {
@@ -51,75 +51,112 @@ export function PriceEntryTable(props: {
       if (res.error) setMsg({ error: res.error });
       else {
         setValues({});
-        setMsg({ ok: `Saved ${res.saved} price${res.saved === 1 ? "" : "s"}.` });
+        setMsg({ ok: `Saved ${res.saved} price${res.saved === 1 ? "" : "s"}. Dish costs are updated.` });
       }
     });
   }
 
+  const missing = props.rows.filter((r) => r.currentPrice == null).length;
+  const status = msg.error ?? (invalid > 0 ? `${invalid} price${invalid === 1 ? " is" : "s are"} not a number` : changed.length ? `${changed.length} price${changed.length === 1 ? "" : "s"} ready to save` : (msg.ok ?? "Fill in only what changed"));
+  const row = (r: PriceEntryRow) => {
+    const v = values[r.id] ?? "";
+    const n = Number(v.replace(/,/g, ""));
+    const has = v.trim() !== "" && n >= 0;
+    const price = has ? n : r.currentPrice;
+    let unitCost: number | null = null;
+    if (price != null) {
+      try { unitCost = ingredientCost(price, r).effectiveCostPerRecipeUnit; } catch { unitCost = null; }
+    }
+    const type = (e: React.ChangeEvent<HTMLInputElement>) => { setMsg({}); setValues((s) => ({ ...s, [r.id]: e.target.value })); };
+    return { v, has, bad: v.trim() !== "" && !has, change: has ? pctChange(n, r.currentPrice) : null, unitCost, type };
+  };
+
   return (
     <>
-      <div className="card mb-4 flex flex-wrap items-end gap-3">
-        <div>
-          <label className="label">Effective date</label>
-          <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="max-md:flex-1">
+          <label className="label" htmlFor="price-date">Price date</label>
+          <input id="price-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
-        <div>
-          <label className="label">Supplier (optional)</label>
-          <select className="input" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-            <option value="">—</option>
+        <div className="max-md:flex-1">
+          <label className="label" htmlFor="price-supplier">Supplier</label>
+          <select id="price-supplier" className="input md:min-w-48" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+            <option value="">Not set</option>
             {props.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
-        <div>
-          <label className="label">Search</label>
-          <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Name or category" />
+        <div className="max-md:order-1 max-md:min-w-0 max-md:flex-1">
+          <label className="label max-md:sr-only" htmlFor="price-find">Find</label>
+          <input id="price-find" type="search" className="input md:w-64" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find ingredient" />
         </div>
-        <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Only without a price</label>
-        <div className="ml-auto flex items-center gap-3">
-          {msg.ok && <span className="text-sm text-emerald-700">{msg.ok}</span>}
-          {msg.error && <span className="text-sm text-red-700">{msg.error}</span>}
-          {invalid > 0 && <span className="text-sm text-red-700">{invalid} invalid value{invalid > 1 ? "s" : ""}</span>}
-          <button className="btn" disabled={pending || changed.length === 0 || invalid > 0} onClick={save}>
-            {pending ? "Saving…" : `Save ${changed.length || ""} price${changed.length === 1 ? "" : "s"}`}
-          </button>
-        </div>
+        <button type="button" aria-pressed={onlyMissing} className={`chip max-md:order-2 md:ml-auto ${onlyMissing ? "chip-on" : ""}`} onClick={() => setOnlyMissing(!onlyMissing)}>No price {missing}</button>
+        <div className="basis-full md:hidden" />
       </div>
-      <div className="card overflow-x-auto p-0">
+
+      {/* Phone: name on the left, one big box on the right */}
+      <ul className="overflow-hidden rounded-xl border border-stone-200 bg-white md:hidden">
+        {visible.map((r) => {
+          const x = row(r);
+          return (
+            <li key={r.id} className={`border-t border-stone-200 first:border-t-0 ${x.has ? "bg-emerald-50" : ""}`}>
+              <label className="flex items-center gap-3 py-2.5 pr-3 pl-4">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{r.name}</span>
+                  <span className="block text-sm text-stone-500">{r.packLabel}</span>
+                </span>
+                <span className="text-right text-[13px] font-semibold whitespace-nowrap">{x.has && <Change pct={x.change} />}</span>
+                <input
+                  className={`input min-h-12 w-28 shrink-0 text-right text-lg font-semibold tabular-nums placeholder:font-normal placeholder:text-stone-500 ${x.bad ? "border-red-500" : ""}`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder={r.currentPrice != null ? num(r.currentPrice) : "No price"}
+                  value={x.v}
+                  onChange={x.type}
+                />
+              </label>
+            </li>
+          );
+        })}
+        {visible.length === 0 && <li className="px-4 py-8 text-center text-stone-500">Nothing to show.</li>}
+      </ul>
+
+      <div className="card overflow-x-auto p-0 max-md:hidden">
         <table className="table">
           <thead>
-            <tr><th>Ingredient</th><th>Purchase unit</th><th className="num">Current price</th><th>Since</th><th className="w-40">New price</th><th className="num">Change</th><th className="num">New cost / usable unit</th></tr>
+            <tr><th>Ingredient</th><th>You buy it as</th><th className="num">Last price</th><th>New price</th><th>Change</th><th className="num">Usable cost</th></tr>
           </thead>
           <tbody>
             {visible.map((r) => {
-              const v = values[r.id] ?? "";
-              const n = Number(v.replace(/,/g, ""));
-              const has = v.trim() !== "" && n >= 0;
-              let unitCost: number | null = null;
-              if (has) {
-                try { unitCost = ingredientCost(n, r).effectiveCostPerRecipeUnit; } catch { unitCost = null; }
-              }
+              const x = row(r);
               return (
-                <tr key={r.id} className={has ? "bg-emerald-50/50" : ""}>
-                  <td><span className="font-medium">{r.name}</span>{r.category && <span className="ml-2 text-xs text-stone-400">{r.category}</span>}</td>
-                  <td className="whitespace-nowrap">{r.packLabel}</td>
-                  <td className="num">{r.currentPrice != null ? money(r.currentPrice, props.currency) : <span className="text-amber-700">No price</span>}</td>
-                  <td className="whitespace-nowrap text-stone-500">{r.currentDate ?? "—"}</td>
-                  <td>
+                <tr key={r.id} className={x.has ? "bg-emerald-50" : ""}>
+                  <td className="py-2"><span className="font-semibold">{r.name}</span>{r.category && <div className="text-[13px] text-stone-500">{r.category}</div>}</td>
+                  <td className="py-2">{r.packLabel}</td>
+                  <td className="num py-2 whitespace-nowrap">{r.currentPrice != null ? money(r.currentPrice, props.currency) : <span className="text-amber-700">No price</span>}{r.currentDate && <div className="text-[13px] text-stone-500">{r.currentDate}</div>}</td>
+                  <td className="py-2">
                     <input
-                      className={`input py-1 text-right ${v.trim() && !has ? "border-red-500" : ""}`}
+                      aria-label={`New price for ${r.name}, ${r.packLabel}`}
+                      className={`input w-32 text-right font-semibold tabular-nums ${x.bad ? "border-red-500" : ""}`}
                       inputMode="decimal"
-                      value={v}
-                      onChange={(e) => setValues((s) => ({ ...s, [r.id]: e.target.value }))}
+                      autoComplete="off"
+                      value={x.v}
+                      onChange={x.type}
                     />
                   </td>
-                  <td className="num">{has ? <Change pct={pctChange(n, r.currentPrice)} /> : ""}</td>
-                  <td className="num whitespace-nowrap">{unitCost != null ? `${unitMoney(unitCost, props.currency)} / ${r.recipeUnit}` : ""}</td>
+                  <td className="py-2 font-semibold whitespace-nowrap">{x.has && (r.currentPrice == null ? "First price" : <Change pct={x.change} />)}</td>
+                  <td className="num py-2 whitespace-nowrap">{x.unitCost != null ? `${unitMoney(x.unitCost, props.currency)} per ${r.recipeUnit}` : "—"}</td>
                 </tr>
               );
             })}
-            {visible.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-stone-500">Nothing to show.</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-stone-500">Nothing to show.</td></tr>}
           </tbody>
         </table>
+      </div>
+      <div className="save-bar">
+        <span role="status" className="min-w-0 flex-1 text-[15px] font-semibold">{status}</span>
+        <button type="button" className="btn-secondary" disabled={pending || changed.length === 0 || invalid > 0} onClick={save}>
+          {pending ? "Saving…" : `Save ${changed.length || ""} price${changed.length === 1 ? "" : "s"}`}
+        </button>
       </div>
     </>
   );

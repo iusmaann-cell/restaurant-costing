@@ -12,7 +12,7 @@ export default async function RestaurantsPage() {
     <>
       <PageHeader title="Restaurants" subtitle="Each restaurant keeps its own ingredient prices." actions={<Link href="/restaurants/new" className="btn">Add restaurant</Link>} />
       <div className="card overflow-x-auto p-0">
-        <table className="table">
+        <table className="table table-stack">
           <thead>
             <tr><th>Name</th><th>Code</th><th>City</th><th>Currency</th><th className="num">GST %</th><th className="num">Target food cost %</th><th className="num">Price entries</th><th></th></tr>
           </thead>
@@ -20,12 +20,12 @@ export default async function RestaurantsPage() {
             {restaurants.map((r) => (
               <tr key={r.id} className={r.active ? "" : "text-stone-400"}>
                 <td className="font-medium">{r.name}{!r.active && " (inactive)"}</td>
-                <td>{r.code ?? "—"}</td>
-                <td>{r.city ?? "—"}</td>
-                <td>{r.currency}</td>
-                <td className="num">{num(Number(r.gstPercent))}</td>
-                <td className="num">{num(Number(r.targetFoodCostPct))}</td>
-                <td className="num">{r._count.prices}</td>
+                <td data-label="Code">{r.code ?? "—"}</td>
+                <td data-label="City">{r.city ?? "—"}</td>
+                <td className="stack-hide">{r.currency}</td>
+                <td data-label="GST %" className="num">{num(Number(r.gstPercent))}</td>
+                <td data-label="Target food cost %" className="num">{num(Number(r.targetFoodCostPct))}</td>
+                <td className="stack-hide num">{r._count.prices}</td>
                 <td className="text-right whitespace-nowrap">
                   <Link href={`/prices?restaurant=${r.id}`} className="link mr-3">Prices</Link>
                   <Link href={`/restaurants/${r.id}`} className="link">Edit</Link>

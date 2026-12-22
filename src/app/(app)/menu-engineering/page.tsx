@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
-import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { SalesUpload } from "@/components/SalesUpload";
 import { DeletePeriodButton } from "@/components/DeletePeriodButton";
 import { pickRestaurant } from "@/lib/queries";
@@ -14,13 +12,13 @@ import { date, money, num } from "@/lib/format";
 const CLS_STYLE: Record<MeClass, string> = {
   Star: "bg-emerald-100 text-emerald-800",
   Plowhorse: "bg-sky-100 text-sky-800",
-  Puzzle: "bg-violet-100 text-violet-800",
+  Puzzle: "bg-violet-100 text-stone-700",
   Dog: "bg-red-100 text-red-800",
 };
 
 export default async function MenuEngineeringPage({ searchParams }: { searchParams: Promise<{ restaurant?: string; period?: string }> }) {
   const sp = await searchParams;
-  const { restaurants, selected } = await pickRestaurant(sp.restaurant);
+  const { selected } = await pickRestaurant(sp.restaurant);
   if (!selected) return <PageHeader title="Menu engineering" subtitle="Add a restaurant first." />;
   const periods = await db.salesPeriod.findMany({ where: { restaurantId: selected.id }, orderBy: [{ startDate: "desc" }, { createdAt: "desc" }] });
   const period = periods.find((p) => p.id === sp.period) ?? periods[0] ?? null;
@@ -54,13 +52,12 @@ export default async function MenuEngineeringPage({ searchParams }: { searchPara
         subtitle="Upload how many of each item you sold, and see which items are Stars, Plowhorses, Puzzles and Dogs. Uses today's costs and saved menu prices."
         actions={
           <>
-            {restaurants.length > 1 && <Suspense><RestaurantPicker restaurants={restaurants} selectedId={selected.id} /></Suspense>}
             <Link href={`/api/templates/sales?restaurant=${selected.id}`} className="btn-secondary">Sales template</Link>
           </>
         }
       />
       <section className="card mb-6">
-        <h2 className="mb-3 font-semibold">Upload sales for {selected.name}</h2>
+        <h2 className="mb-3 h2">Upload sales for {selected.name}</h2>
         <SalesUpload restaurantId={selected.id} />
       </section>
 
@@ -68,7 +65,7 @@ export default async function MenuEngineeringPage({ searchParams }: { searchPara
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-stone-500">Period:</span>
           {periods.map((p) => (
-            <Link key={p.id} href={`/menu-engineering?restaurant=${selected.id}&period=${p.id}`} className={`rounded-full border px-3 py-1 ${p.id === period?.id ? "border-emerald-600 bg-emerald-50" : "border-stone-300"}`}>
+            <Link key={p.id} href={`/menu-engineering?restaurant=${selected.id}&period=${p.id}`} className={`chip ${p.id === period?.id ? "chip-on" : ""}`}>
               {p.name}
             </Link>
           ))}
@@ -82,7 +79,7 @@ export default async function MenuEngineeringPage({ searchParams }: { searchPara
             {date(period.startDate)} to {date(period.endDate)}. {num(analysis.totalQty, 0)} items sold, sales {money(analysis.totalRevenue, cur, 0)} without GST, margin {money(analysis.totalCm, cur, 0)}.
             Popular means at least {num(analysis.popThreshold, 1)} sold (70% of an equal share). Profitable means a margin of at least {money(analysis.avgCm, cur)} per item (the sales-weighted average).
           </p>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mb-6 grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
             {(["Star", "Plowhorse", "Puzzle", "Dog"] as MeClass[]).map((c) => (
               <div key={c} className="card">
                 <div className="flex items-center justify-between"><span className={`rounded px-2 py-0.5 text-sm font-medium ${CLS_STYLE[c]}`}>{c}</span><span className="text-2xl font-semibold">{counts.get(c) ?? 0}</span></div>
@@ -91,7 +88,7 @@ export default async function MenuEngineeringPage({ searchParams }: { searchPara
             ))}
           </div>
           <section className="card overflow-x-auto p-0">
-            <table className="table">
+            <table className="table table-stack">
               <thead>
                 <tr><th>Item</th><th>Category</th><th className="num">Sold</th><th className="num">Mix %</th><th className="num">Price ex GST</th><th className="num">Food cost</th><th className="num">Food cost %</th><th className="num">Margin each</th><th className="num">Total margin</th><th>Class</th></tr>
               </thead>
@@ -99,15 +96,15 @@ export default async function MenuEngineeringPage({ searchParams }: { searchPara
                 {analysis.rows.map((r) => (
                   <tr key={r.id}>
                     <td><Link href={`/menu/${r.id}?restaurant=${selected.id}`} className="link">{r.name}</Link></td>
-                    <td>{r.category ?? "—"}</td>
-                    <td className="num">{num(r.qty, 0)}</td>
-                    <td className="num">{num(r.mixPct, 1)}%</td>
-                    <td className="num">{money(r.net, cur)}</td>
-                    <td className="num">{money(r.cost, cur)}</td>
-                    <td className="num">{r.foodCostPct == null ? "—" : `${num(r.foodCostPct, 1)}%`}</td>
-                    <td className="num">{money(r.cm, cur)}</td>
-                    <td className="num">{money(r.totalCm, cur, 0)}</td>
-                    <td><span className={`rounded px-2 py-0.5 text-xs font-medium ${CLS_STYLE[r.cls]}`}>{r.cls}</span></td>
+                    <td data-label="Category">{r.category ?? "—"}</td>
+                    <td data-label="Sold" className="num">{num(r.qty, 0)}</td>
+                    <td data-label="Mix" className="num">{num(r.mixPct, 1)}%</td>
+                    <td className="stack-hide num">{money(r.net, cur)}</td>
+                    <td className="stack-hide num">{money(r.cost, cur)}</td>
+                    <td data-label="Food cost %" className="num">{r.foodCostPct == null ? "—" : `${num(r.foodCostPct, 1)}%`}</td>
+                    <td data-label="Margin each" className="num">{money(r.cm, cur)}</td>
+                    <td data-label="Total margin" className="num">{money(r.totalCm, cur, 0)}</td>
+                    <td data-label="Class"><span className={`rounded px-2 py-0.5 text-xs font-medium ${CLS_STYLE[r.cls]}`}>{r.cls}</span></td>
                   </tr>
                 ))}
               </tbody>

@@ -1,10 +1,8 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
 import { RecipeEditor } from "@/components/RecipeEditor";
-import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { editorData, lineKey } from "@/lib/recipe-pages";
 import { prepCategories } from "@/lib/queries";
 
@@ -26,7 +24,6 @@ export default async function PrepPage({ params, searchParams }: { params: Promi
       <PageHeader
         title={prep.name}
         subtitle="Prep item"
-        actions={d.restaurants.length > 1 && <Suspense><RestaurantPicker restaurants={d.restaurants} selectedId={d.selected?.id} /></Suspense>}
       />
       <RecipeEditor
         kind="prep"
@@ -42,7 +39,7 @@ export default async function PrepPage({ params, searchParams }: { params: Promi
         costContext={d.costContext}
       />
       <section className="card mt-6">
-        <h2 className="mb-2 font-semibold">Used in</h2>
+        <h2 className="mb-2 h2">Used in</h2>
         {usedIn.length === 0 ? (
           <p className="text-sm text-stone-500">Not used in any recipe yet.</p>
         ) : (

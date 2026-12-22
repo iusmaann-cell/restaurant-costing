@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/PageHeader";
 import { AccountForm } from "@/components/AccountForm";
+import { SignOut } from "@/components/SignOut";
 import { ADMIN_UID, pageRole } from "@/lib/auth";
 
 export default async function AccountPage() {
@@ -14,6 +15,7 @@ export default async function AccountPage() {
       ) : (
         <AccountForm />
       )}
+      <div className="mt-6 max-w-md md:hidden"><SignOut className="btn-secondary w-full" /></div>
     </>
   );
 }

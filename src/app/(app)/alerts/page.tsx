@@ -3,12 +3,6 @@ import { PageHeader } from "@/components/PageHeader";
 import { activeRestaurants } from "@/lib/queries";
 import { ALERT_KINDS, DRIFT_PCT, restaurantAlerts, SPIKE_PCT, type Alert } from "@/lib/alerts";
 
-const LEVEL = {
-  high: "bg-red-100 text-red-800",
-  medium: "bg-amber-100 text-amber-800",
-  low: "bg-stone-100 text-stone-700",
-};
-
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<{ restaurant?: string; kind?: string }> }) {
   const sp = await searchParams;
   const restaurants = await activeRestaurants();
@@ -28,19 +22,19 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
     <>
       <PageHeader
         title="Alerts"
-        subtitle={`Things to look at: food cost above target, losses on a channel, costs that moved ${DRIFT_PCT}%+ since you set the price, ingredient prices that jumped ${SPIKE_PCT}%+ in the last 60 days, and missing data.`}
+        subtitle={`Food cost above target, losses on a channel, costs that moved ${DRIFT_PCT}% or more since you set the price, ingredient prices that jumped ${SPIKE_PCT}% or more in 60 days, and missing data.`}
       />
-      <div className="mb-4 flex flex-wrap gap-2 text-sm">
-        <Link href={`/alerts${qs()}`} className={`rounded-full border px-3 py-1 ${!sp.kind ? "border-emerald-600 bg-emerald-50" : "border-stone-300"}`}>All</Link>
+      <div className="chips mb-4">
+        <Link href={`/alerts${qs()}`} className={`chip ${!sp.kind ? "chip-on" : ""}`}>All</Link>
         {kinds.filter((k) => counts.get(k)).map((k) => (
-          <Link key={k} href={`/alerts${qs(k)}`} className={`rounded-full border px-3 py-1 ${sp.kind === k ? "border-emerald-600 bg-emerald-50" : "border-stone-300"}`}>
-            {ALERT_KINDS[k]} ({counts.get(k)})
+          <Link key={k} href={`/alerts${qs(k)}`} className={`chip ${sp.kind === k ? "chip-on" : ""}`}>
+            {ALERT_KINDS[k]} {counts.get(k)}
           </Link>
         ))}
         {restaurants.length > 1 && (
-          <span className="ml-auto flex gap-2">
+          <span className="flex gap-2 md:ml-auto">
             {restaurants.map((r) => (
-              <Link key={r.id} href={`/alerts?restaurant=${r.id}${sp.kind ? `&kind=${sp.kind}` : ""}`} className={`rounded-full border px-3 py-1 ${sp.restaurant === r.id ? "border-emerald-600 bg-emerald-50" : "border-stone-300"}`}>{r.name}</Link>
+              <Link key={r.id} href={`/alerts?restaurant=${r.id}${sp.kind ? `&kind=${sp.kind}` : ""}`} className={`chip ${sp.restaurant === r.id ? "chip-on" : ""}`}>{r.name}</Link>
             ))}
           </span>
         )}
@@ -48,23 +42,20 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
       {all.map(({ r, alerts }) => {
         const shown = alerts.filter((a) => !sp.kind || a.kind === sp.kind);
         return (
-          <section key={r.id} className="card mb-4 overflow-x-auto">
-            <h2 className="mb-2 font-semibold">{r.name} <span className="text-sm font-normal text-stone-500">{shown.length} alert{shown.length === 1 ? "" : "s"}</span></h2>
+          <section key={r.id} className="mb-7">
+            <h2 className="h2 mb-3">{r.name} <span className="text-sm font-normal text-stone-500">{shown.length} alert{shown.length === 1 ? "" : "s"}</span></h2>
             {shown.length === 0 ? (
               <p className="text-sm text-stone-500">Nothing to look at.</p>
             ) : (
-              <table className="table">
-                <tbody>
-                  {shown.map((a, i) => (
-                    <tr key={i}>
-                      <td className="w-20"><span className={`rounded px-2 py-0.5 text-xs ${LEVEL[a.level]}`}>{a.level}</span></td>
-                      <td className="w-56 text-stone-500">{ALERT_KINDS[a.kind]}</td>
-                      <td><Link href={a.href} className="link font-medium">{a.title}</Link></td>
-                      <td className="text-stone-700">{a.detail}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ul className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+                {shown.map((a, i) => (
+                  <li key={i} className="flex flex-col gap-x-5 gap-y-1 border-t border-stone-200 px-4 py-3.5 first:border-t-0 md:flex-row md:items-baseline">
+                    <Link href={a.href} className="font-semibold hover:underline md:w-56 md:shrink-0">{a.title}</Link>
+                    <span className="flex-1 text-[15px]">{a.detail}</span>
+                    <span className={`text-sm md:text-right ${a.level === "high" ? "font-semibold text-red-700" : "text-stone-500"}`}>{ALERT_KINDS[a.kind]}</span>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         );

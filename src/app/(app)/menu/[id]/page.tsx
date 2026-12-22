@@ -1,9 +1,7 @@
-import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
 import { RecipeEditor } from "@/components/RecipeEditor";
-import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { CostCell } from "@/components/CostCell";
 import { editorData, lineKey } from "@/lib/recipe-pages";
 import { menuCategories } from "@/lib/queries";
@@ -14,7 +12,8 @@ import { currentMenuPrices, settingsOf } from "@/lib/pricing-data";
 import { activeChannels } from "@/lib/channel-data";
 import { channelEconomics } from "@/lib/channels";
 import { optionCosts } from "@/lib/modifier-data";
-import { money, num } from "@/lib/format";
+import { targetFor } from "@/lib/pricing";
+import { todayIso, money, num } from "@/lib/format";
 
 export default async function MenuItemPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ restaurant?: string }> }) {
   const { id } = await params;
@@ -44,7 +43,8 @@ export default async function MenuItemPage({ params, searchParams }: { params: P
   const sel = d.selected;
   const here = sel ? await loadCosting(sel.id) : null;
   const [prices, channels] = sel ? await Promise.all([currentMenuPrices(sel.id), activeChannels()]) : [new Map(), []];
-  const cost = here ? here.coster.costLines(costLines).total : 0;
+  const result = here ? here.coster.costLines(costLines) : null;
+  const cost = result?.total ?? 0;
   const packCost = here && item.packaging.length ? here.coster.costLines(toCostLines(item.packaging)).total : 0;
   const myPrice = prices.get(item.id)?.price ?? null;
   const comboParts = item.lines
@@ -59,13 +59,16 @@ export default async function MenuItemPage({ params, searchParams }: { params: P
   // Extras that are ingredients or prep items (e.g. a can of drink) have no menu price of their own.
   const comboExtras = comboParts.length ? item.lines.filter((l) => !l.componentMenuItemId).map((l) => here?.coster.component({ ingredientId: l.ingredientId, prepId: l.componentPrepId }).name ?? "?") : [];
   const cur = sel?.currency ?? "PKR";
+  const catTarget = sel && item.category ? await db.categoryTarget.findUnique({ where: { restaurantId_category: { restaurantId: sel.id, category: item.category } } }) : null;
+  const soldHere = sel != null && item.restaurants.some((r) => r.restaurantId === sel.id);
+  const soldAt = item.restaurants.filter((r) => r.restaurant.active).map((r) => r.restaurant.name);
 
   return (
     <>
       <PageHeader
         title={item.name}
-        subtitle={item.kind === "combo" ? "Combo / deal" : "Menu item"}
-        actions={d.restaurants.length > 1 && <Suspense><RestaurantPicker restaurants={d.restaurants} selectedId={d.selected?.id} /></Suspense>}
+        back={{ href: "/menu", label: "Dishes and deals" }}
+        subtitle={`${item.category ?? (item.kind === "combo" ? "Deal" : "Dish")}. ${soldAt.length ? `Sold at ${soldAt.join(", ")}` : "Not sold at any restaurant yet"}.`}
       />
       <RecipeEditor
         kind="menu"
@@ -82,13 +85,46 @@ export default async function MenuItemPage({ params, searchParams }: { params: P
         restaurants={d.restaurants}
         modifierGroups={d.modifierGroups}
         costContext={d.costContext}
-      />
+        pricePanel={sel && soldHere ? {
+          itemId: item.id, name: item.name, restaurantId: sel.id, restaurantName: sel.name, today: todayIso(),
+          price: myPrice, settings: settingsOf(sel), savedCost: cost, savedCostComplete: !!result?.complete && item.lines.length > 0,
+          target: targetFor(
+            { targetFoodCostPct: item.targetFoodCostPct == null ? null : Number(item.targetFoodCostPct), category: item.category },
+            new Map(catTarget ? [[catTarget.category, Number(catTarget.targetFoodCostPct)]] : []),
+            Number(sel.targetFoodCostPct),
+          ),
+        } : undefined}
+      >
+        {sel && myPrice != null && channels.length > 0 && (
+          <section>
+            <h2 className="h2 mb-3">What you keep on each channel</h2>
+            <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
+              <table className="table">
+                <thead><tr><th>Channel</th><th className="num">Price</th><th className="num">Fees, pack</th><th className="num">Keep</th></tr></thead>
+                <tbody>
+                  {channels.map((c) => {
+                    const r = channelEconomics(myPrice, cost, packCost, c, settingsOf(sel));
+                    return (
+                      <tr key={c.id}>
+                        <td className="font-semibold">{c.name}</td>
+                        <td className="num">{num(r.price, 0)}</td>
+                        <td className="num">{num(r.commission + r.packagingCost, 0)}</td>
+                        <td className={`num font-bold ${r.margin < 0 ? "text-red-700" : ""}`}>{num(r.margin, 0)}<div className="text-[13px] font-normal text-stone-500">{r.marginPct == null ? "" : `${num(r.marginPct, 1)}%`}</div></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </RecipeEditor>
       {item.usedIn.length > 0 && (
         <p className="hint mt-3">Part of: {[...new Set(item.usedIn.flatMap((l) => (l.menuItem ? [l.menuItem.name] : [])))].join(", ")}</p>
       )}
       {sel && comboParts.length > 0 && (
         <section className="card mt-6">
-          <h2 className="font-semibold">Deal value at {sel.name}</h2>
+          <h2 className="h2">Deal value at {sel.name}</h2>
           <table className="table mt-2">
             <tbody>
               {comboParts.map((c, i) => (
@@ -120,36 +156,9 @@ export default async function MenuItemPage({ params, searchParams }: { params: P
           initial={item.packaging.map((l) => ({ componentKey: lineKey(l), quantity: Number(l.quantity), unit: l.unit, notes: l.notes }))}
         />
       )}
-      {sel && channels.length > 0 && (
-        <section className="card mt-6 overflow-x-auto">
-          <h2 className="font-semibold">Profit by channel at {sel.name}</h2>
-          {myPrice == null ? (
-            <p className="hint mt-1">Save a menu price for this item on the Menu pricing screen to see channel profit.</p>
-          ) : (
-            <table className="table mt-2">
-              <thead><tr><th>Channel</th><th className="num">Price</th><th className="num">Commission</th><th className="num">Food + packaging</th><th className="num">Margin</th><th className="num">Margin %</th></tr></thead>
-              <tbody>
-                {channels.map((c) => {
-                  const r = channelEconomics(myPrice, cost, packCost, c, settingsOf(sel));
-                  return (
-                    <tr key={c.id}>
-                      <td>{c.name}</td>
-                      <td className="num">{money(r.price, cur)}</td>
-                      <td className="num">{money(r.commission, cur)}</td>
-                      <td className="num">{money(r.foodCost + r.packagingCost, cur)}</td>
-                      <td className={`num ${r.margin < 0 ? "text-red-700" : ""}`}>{money(r.margin, cur)}</td>
-                      <td className="num">{r.marginPct == null ? "—" : `${num(r.marginPct, 1)}%`}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </section>
-      )}
       {sel && here && item.modifierGroups.length > 0 && (
         <section className="card mt-6 overflow-x-auto">
-          <h2 className="font-semibold">Choices at {sel.name}</h2>
+          <h2 className="h2">Choices at {sel.name}</h2>
           <table className="table mt-2">
             <thead><tr><th>Choice</th><th className="num">Price change</th><th className="num">Extra cost</th><th className="num">Margin</th></tr></thead>
             <tbody>
@@ -170,7 +179,7 @@ export default async function MenuItemPage({ params, searchParams }: { params: P
       <MenuPriceHistory menuItemId={item.id} currentCosts={new Map(perRestaurant.map((x) => [x.restaurant.id, x.result.total]))} />
       {perRestaurant.length > 1 && (
         <section className="card mt-6 overflow-x-auto">
-          <h2 className="mb-2 font-semibold">Cost by restaurant</h2>
+          <h2 className="mb-2 h2">Cost by restaurant</h2>
           <table className="table">
             <thead><tr><th>Restaurant</th><th className="num">Cost per serving</th></tr></thead>
             <tbody>

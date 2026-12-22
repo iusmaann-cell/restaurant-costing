@@ -1,14 +1,12 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { PageHeader } from "@/components/PageHeader";
-import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { pickRestaurant } from "@/lib/queries";
 import { loadPricing } from "@/lib/pricing-data";
 import { netPrice } from "@/lib/pricing";
 import { money, num } from "@/lib/format";
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ restaurant?: string }> }) {
-  const { restaurants, selected } = await pickRestaurant((await searchParams).restaurant);
+  const { selected } = await pickRestaurant((await searchParams).restaurant);
   if (!selected) return <PageHeader title="Reports" subtitle="Add a restaurant first." />;
   const { rows, settings } = await loadPricing(selected);
   const cur = selected.currency;
@@ -46,36 +44,35 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <PageHeader
         title="Reports"
         subtitle={`For ${selected.name}. Uses today's ingredient prices and the latest saved menu prices.`}
-        actions={restaurants.length > 1 && <Suspense><RestaurantPicker restaurants={restaurants} selectedId={selected.id} /></Suspense>}
       />
       <section className="card mb-6 overflow-x-auto p-0">
-        <h2 className="p-4 pb-0 font-semibold">Food cost by category</h2>
+        <h2 className="p-4 pb-0 h2">Food cost by category</h2>
         <p className="hint px-4">One of each priced item. Food cost % = total cost ÷ total price without GST.</p>
-        <table className="table mt-2">
+        <table className="table table-stack mt-2">
           <thead><tr><th>Category</th><th className="num">Items</th><th className="num">Priced</th><th className="num">Cost</th><th className="num">Price ex GST</th><th className="num">Margin</th><th className="num">Food cost %</th><th className="num">Range</th><th className="num">Above target</th></tr></thead>
           <tbody>
             {list.map(([k, c]) => (
               <tr key={k}>
                 <td className="font-medium">{k}</td>
-                <td className="num">{c.items}</td>
-                <td className="num">{c.priced}</td>
-                <td className="num">{money(c.cost, cur)}</td>
-                <td className="num">{money(c.net, cur)}</td>
-                <td className="num">{money(c.net - c.cost, cur)}</td>
-                <td className="num">{c.net > 0 ? `${num((c.cost / c.net) * 100, 1)}%` : "—"}</td>
-                <td className="num text-stone-500">{c.fcs.length ? `${num(Math.min(...c.fcs), 0)}–${num(Math.max(...c.fcs), 0)}%` : "—"}</td>
-                <td className={`num ${c.over ? "text-red-700" : ""}`}>{c.over || "—"}</td>
+                <td data-label="Dishes" className="num">{c.items}</td>
+                <td className="num stack-hide">{c.priced}</td>
+                <td className="stack-hide num">{money(c.cost, cur)}</td>
+                <td className="stack-hide num">{money(c.net, cur)}</td>
+                <td className="stack-hide num">{money(c.net - c.cost, cur)}</td>
+                <td data-label="Food cost %" className="num">{c.net > 0 ? `${num((c.cost / c.net) * 100, 1)}%` : "—"}</td>
+                <td className="num stack-hide text-stone-500">{c.fcs.length ? `${num(Math.min(...c.fcs), 0)}–${num(Math.max(...c.fcs), 0)}%` : "—"}</td>
+                <td data-label="Above target" className={`num ${c.over ? "text-red-700" : ""}`}>{c.over || "—"}</td>
               </tr>
             ))}
             <tr className="font-semibold">
-              <td>Total</td><td className="num">{tot.items}</td><td className="num">{tot.priced}</td><td className="num">{money(tot.cost, cur)}</td><td className="num">{money(tot.net, cur)}</td>
-              <td className="num">{money(tot.net - tot.cost, cur)}</td><td className="num">{tot.net > 0 ? `${num((tot.cost / tot.net) * 100, 1)}%` : "—"}</td><td></td><td className="num">{tot.over || "—"}</td>
+              <td>Total</td><td data-label="Dishes" className="num">{tot.items}</td><td className="num stack-hide">{tot.priced}</td><td className="stack-hide num">{money(tot.cost, cur)}</td><td className="stack-hide num">{money(tot.net, cur)}</td>
+              <td className="stack-hide num">{money(tot.net - tot.cost, cur)}</td><td data-label="Food cost %" className="num">{tot.net > 0 ? `${num((tot.cost / tot.net) * 100, 1)}%` : "—"}</td><td className="stack-hide"></td><td data-label="Above target" className="num">{tot.over || "—"}</td>
             </tr>
           </tbody>
         </table>
       </section>
       <section className="card">
-        <h2 className="mb-3 font-semibold">Excel downloads</h2>
+        <h2 className="mb-3 h2">Excel downloads</h2>
         <ul className="space-y-3">
           {downloads.map((d) => (
             <li key={d.href}>

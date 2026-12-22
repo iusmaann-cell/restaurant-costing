@@ -9,7 +9,7 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center p-4">
       <form action={action} className="card w-full max-w-sm space-y-4">
         <div>
-          <h1 className="text-xl font-semibold">Restaurant Costing</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight">Costing</h1>
           <p className="hint mt-1">Sign in to continue</p>
         </div>
         <div>

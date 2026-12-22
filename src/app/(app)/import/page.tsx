@@ -16,12 +16,12 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
       <ImportWizard restaurants={restaurants.map((r) => ({ id: r.id, name: r.name }))} initialKind={kind === "prices" || kind === "recipes" || kind === "menu-prices" ? kind : "ingredients"} />
       {logs.length > 0 && (
         <section className="card mt-6 overflow-x-auto">
-          <h2 className="mb-3 font-semibold">Recent uploads</h2>
-          <table className="table">
+          <h2 className="mb-3 h2">Recent uploads</h2>
+          <table className="table table-stack">
             <thead><tr><th>Date</th><th>Type</th><th>File</th><th className="num">Added</th><th className="num">Updated</th></tr></thead>
             <tbody>
               {logs.map((l) => (
-                <tr key={l.id}><td>{date(l.createdAt)}</td><td className="capitalize">{l.kind}</td><td>{l.fileName}</td><td className="num">{l.created}</td><td className="num">{l.updated}</td></tr>
+                <tr key={l.id}><td data-label="Date">{date(l.createdAt)}</td><td data-label="Type" className="capitalize">{l.kind}</td><td>{l.fileName}</td><td data-label="Added" className="num">{l.created}</td><td data-label="Updated" className="num">{l.updated}</td></tr>
               ))}
             </tbody>
           </table>
