@@ -111,9 +111,9 @@ export function UserListRow({ user, restaurants }: { user: UserRow; restaurants:
   return (
     <tr className={user.active ? "" : "text-stone-400"}>
       <td className="font-medium">{user.name}{!user.active && " (inactive)"}</td>
-      <td>{user.username}</td>
-      <td>{ROLES.find((r) => r.v === user.role)?.label}</td>
-      <td>{names || "—"}</td>
+      <td data-label="Username">{user.username}</td>
+      <td data-label="Role">{ROLES.find((r) => r.v === user.role)?.label}</td>
+      <td data-label="Restaurants">{names || "—"}</td>
       <td className="text-right"><button className="link" onClick={() => setEditing(true)}>Edit</button></td>
     </tr>
   );

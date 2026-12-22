@@ -7,7 +7,7 @@ export function AccountForm() {
   const [state, action, pending] = useActionState(changeOwnPassword, undefined);
   return (
     <form action={action} className="card max-w-md space-y-3">
-      <h2 className="font-semibold">Change password</h2>
+      <h2 className="h2">Change password</h2>
       <div>
         <label className="label" htmlFor="current">Current password</label>
         <input id="current" name="current" type="password" className="input" autoComplete="current-password" required />

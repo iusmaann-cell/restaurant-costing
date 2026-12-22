@@ -8,7 +8,7 @@ import { DeletePriceButton } from "@/components/DeletePriceButton";
 import { Change } from "@/components/Change";
 import { costFor } from "@/lib/prices";
 import { pctChange } from "@/lib/costing";
-import { date, isoDate, money, num, packLabel, unitMoney } from "@/lib/format";
+import { date, todayIso, money, num, packLabel, unitMoney } from "@/lib/format";
 import { recipeUnitsPerPack } from "@/lib/costing";
 import { ingredientInput } from "@/lib/prices";
 
@@ -54,9 +54,9 @@ export default async function IngredientPage({ params, searchParams }: { params:
       />
 
       <section className="card mb-6">
-        <h2 className="mb-3 font-semibold">Current price by restaurant</h2>
+        <h2 className="mb-3 h2">Current price by restaurant</h2>
         <div className="overflow-x-auto">
-          <table className="table">
+          <table className="table table-stack">
             <thead><tr><th>Restaurant</th><th className="num">Price per {ing.purchaseUnit}</th><th className="num">Per {ing.recipeUnit}</th><th className="num">Per usable {ing.recipeUnit}</th><th className="num">Change</th><th>Since</th><th>Supplier</th></tr></thead>
             <tbody>
               {restaurants.map((r) => {
@@ -66,12 +66,12 @@ export default async function IngredientPage({ params, searchParams }: { params:
                 return (
                   <tr key={r.id}>
                     <td className="font-medium">{r.name}</td>
-                    <td className="num">{latest ? money(Number(latest.price), r.currency) : <span className="text-amber-700">No price</span>}</td>
-                    <td className="num">{c ? unitMoney(c.costPerRecipeUnit, r.currency) : "—"}</td>
-                    <td className="num">{c ? unitMoney(c.effectiveCostPerRecipeUnit, r.currency) : "—"}</td>
-                    <td className="num"><Change pct={latest && hist[1] ? pctChange(Number(latest.price), Number(hist[1].price)) : null} /></td>
-                    <td>{latest ? date(latest.effectiveDate) : "—"}</td>
-                    <td>{latest?.supplier?.name ?? "—"}</td>
+                    <td data-label="Price" className="num">{latest ? money(Number(latest.price), r.currency) : <span className="text-amber-700">No price</span>}</td>
+                    <td className="stack-hide num">{c ? unitMoney(c.costPerRecipeUnit, r.currency) : "—"}</td>
+                    <td data-label="Usable cost" className="num">{c ? unitMoney(c.effectiveCostPerRecipeUnit, r.currency) : "—"}</td>
+                    <td data-label="Change" className="num"><Change pct={latest && hist[1] ? pctChange(Number(latest.price), Number(hist[1].price)) : null} /></td>
+                    <td data-label="Since">{latest ? date(latest.effectiveDate) : "—"}</td>
+                    <td data-label="Supplier">{latest?.supplier?.name ?? "—"}</td>
                   </tr>
                 );
               })}
@@ -82,20 +82,20 @@ export default async function IngredientPage({ params, searchParams }: { params:
 
       {restaurants.length > 0 && (
         <section className="card mb-6">
-          <h2 className="mb-3 font-semibold">Enter a new price</h2>
+          <h2 className="mb-3 h2">Enter a new price</h2>
           <PriceForm
             ingredientId={ing.id}
             purchaseUnit={ing.purchaseUnit}
             restaurants={restaurants.map((r) => ({ id: r.id, name: r.name, currency: r.currency }))}
             suppliers={suppliers.map((s) => ({ id: s.id, name: s.name }))}
             defaultRestaurantId={sp.restaurant}
-            today={isoDate(new Date())}
+            today={todayIso()}
           />
         </section>
       )}
 
       <section className="card mb-6">
-        <h2 className="mb-2 font-semibold">Used in</h2>
+        <h2 className="mb-2 h2">Used in</h2>
         {ing.usedIn.length === 0 ? (
           <p className="text-sm text-stone-500">Not used in any recipe yet.</p>
         ) : (
@@ -104,7 +104,7 @@ export default async function IngredientPage({ params, searchParams }: { params:
               u.menuItem ? (
                 <Link key={u.id} href={`/menu/${u.menuItem.id}`} className="rounded border border-stone-200 px-2 py-1 hover:border-emerald-400">{u.menuItem.name}</Link>
               ) : (
-                <Link key={u.id} href={`/prep-items/${u.prepItem!.id}`} className="rounded border border-violet-200 px-2 py-1 text-violet-800 hover:border-violet-400">{u.prepItem!.name} (prep)</Link>
+                <Link key={u.id} href={`/prep-items/${u.prepItem!.id}`} className="rounded border border-violet-200 px-2 py-1 text-stone-700 hover:border-violet-400">{u.prepItem!.name} (prep)</Link>
               ),
             )}
           </div>
@@ -112,8 +112,8 @@ export default async function IngredientPage({ params, searchParams }: { params:
       </section>
 
       <section className="card overflow-x-auto">
-        <h2 className="mb-3 font-semibold">Price history</h2>
-        <table className="table">
+        <h2 className="mb-3 h2">Price history</h2>
+        <table className="table table-stack">
           <thead><tr><th>Date</th><th>Restaurant</th><th className="num">Price</th><th className="num">Change</th><th>Supplier</th><th>Source</th><th>Note</th><th></th></tr></thead>
           <tbody>
             {ing.prices.map((p) => {
@@ -122,12 +122,12 @@ export default async function IngredientPage({ params, searchParams }: { params:
               return (
                 <tr key={p.id}>
                   <td className="whitespace-nowrap">{date(p.effectiveDate)}</td>
-                  <td>{p.restaurant.name}</td>
-                  <td className="num">{money(Number(p.price), p.restaurant.currency)}</td>
-                  <td className="num"><Change pct={prev ? pctChange(Number(p.price), Number(prev.price)) : null} /></td>
-                  <td>{p.supplier?.name ?? "—"}</td>
-                  <td className="text-stone-500">{p.source}</td>
-                  <td className="text-stone-500">{p.notes ?? ""}</td>
+                  <td data-label="Restaurant">{p.restaurant.name}</td>
+                  <td data-label="Price" className="num">{money(Number(p.price), p.restaurant.currency)}</td>
+                  <td data-label="Change" className="num"><Change pct={prev ? pctChange(Number(p.price), Number(prev.price)) : null} /></td>
+                  <td data-label="Supplier">{p.supplier?.name ?? "—"}</td>
+                  <td className="stack-hide text-stone-500">{p.source}</td>
+                  <td data-label="Note" className="text-stone-500">{p.notes ?? ""}</td>
                   <td className="text-right"><DeletePriceButton id={p.id} /></td>
                 </tr>
               );

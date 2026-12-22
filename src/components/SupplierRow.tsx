@@ -19,9 +19,9 @@ export function SupplierRow({ s }: { s: S }) {
   return (
     <tr className={s.active ? "" : "text-stone-400"}>
       <td className="font-medium">{s.name}{!s.active && " (inactive)"}</td>
-      <td>{s.phone ?? "—"}</td>
-      <td>{s.notes ?? "—"}</td>
-      <td className="num">{s.priceCount}</td>
+      <td data-label="Phone">{s.phone ?? "—"}</td>
+      <td data-label="Notes">{s.notes ?? "—"}</td>
+      <td data-label="Price entries" className="num">{s.priceCount}</td>
       <td className="text-right"><button className="link" onClick={() => setEditing(true)}>Edit</button></td>
     </tr>
   );

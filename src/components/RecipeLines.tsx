@@ -5,6 +5,7 @@ import { lineCost, unitsForComponent } from "@/lib/recipe-cost";
 import type { ComponentOption } from "@/lib/recipe-data";
 import { canConvert, UNIT_CODES } from "@/lib/units";
 import { money, unitMoney } from "@/lib/format";
+import { Icon } from "./Icon";
 
 export type EditLine = { key: string; componentKey: string; search: string; quantity: string; unit: string; notes: string };
 export type InitialLine = { componentKey: string; quantity: number; unit: string; notes: string | null };
@@ -83,46 +84,58 @@ export function RecipeLinesTable({
   return (
     <div className="overflow-x-auto">
       <datalist id={listId}>{selectable.map((o) => <option key={optionKey(o)} value={optionLabel(o)} />)}</datalist>
-      <table className="table mt-3">
-        <thead>
-          <tr><th className="min-w-64">Ingredient or prep item</th><th className="w-28">Qty</th><th className="w-36">Unit</th><th className="num">Unit cost</th><th className="num">Line cost</th><th className="num">Share</th>{showNotes && <th>Note</th>}<th></th></tr>
+      <table className="table mt-3 [&_td]:md:px-2.5 [&_th]:md:px-2.5 [&_td:first-child]:md:pl-4 [&_th:first-child]:md:pl-4 max-md:block [&_tbody]:max-md:block">
+        <thead className="max-md:hidden">
+          <tr><th className="min-w-44">Item</th><th>Quantity</th><th className="num">Cost</th><th className="">Share</th><th></th></tr>
         </thead>
         <tbody>
           {computed.map(({ line: l, option: o, cost, error: err }) => {
             const units: string[] = o ? unitsForComponent(o) : UNIT_CODES;
+            const share = cost != null && total > 0 ? (cost / total) * 100 : null;
             return (
-              <tr key={l.key}>
+              <tr key={l.key} className="max-md:grid max-md:grid-cols-[1fr_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:border-b max-md:border-stone-200 max-md:px-4 max-md:py-3 [&>td]:max-md:border-0 [&>td]:max-md:p-0">
                 <td>
                   <input
-                    className={`input py-1 ${l.search && !l.componentKey ? "border-amber-500" : ""}`}
+                    aria-label="Ingredient or prep item"
+                    className={`input font-semibold ${l.search && !l.componentKey ? "border-amber-500" : ""}`}
                     list={listId}
                     value={l.search}
                     placeholder="Type to search…"
                     onChange={(e) => state.pick(l.key, e.target.value)}
                   />
-                  {o?.kind === "prep" && <span className="mt-0.5 block text-xs text-violet-700">Prep item</span>}
-                  {o?.kind === "menu" && <span className="mt-0.5 block text-xs text-sky-700">Menu item</span>}
+                  {o && o.kind !== "ingredient" && <span className="mt-1 block text-[13px] text-stone-500">{o.kind === "prep" ? "Prep item" : "Menu item"}</span>}
+                  {showNotes && <input aria-label={`Note for ${l.search || "line"}`} placeholder="Add a note" className="mt-1 w-full rounded bg-transparent px-1 py-0.5 text-[13px] text-stone-600 placeholder:text-stone-400" value={l.notes} onChange={(e) => state.update(l.key, { notes: e.target.value })} />}
                 </td>
-                <td><input className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => state.update(l.key, { quantity: e.target.value })} /></td>
-                <td>
-                  <select className="input py-1" value={l.unit} onChange={(e) => state.update(l.key, { unit: e.target.value })}>
-                    {!units.includes(l.unit) && <option value={l.unit}>{l.unit}</option>}
-                    {units.map((u) => <option key={u} value={u}>{u}</option>)}
-                  </select>
+                <td className="max-md:order-3">
+                  <div className="flex gap-2">
+                    <input aria-label="Quantity" className="input w-20 text-right font-semibold tabular-nums" inputMode="decimal" value={l.quantity} onChange={(e) => state.update(l.key, { quantity: e.target.value })} />
+                    <select aria-label="Unit" className="input w-20 px-2" value={l.unit} onChange={(e) => state.update(l.key, { unit: e.target.value })}>
+                      {!units.includes(l.unit) && <option value={l.unit}>{l.unit}</option>}
+                      {units.map((u) => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                  </div>
                 </td>
-                <td className="num whitespace-nowrap text-stone-500">
-                  {o?.costPerUnit != null ? `${unitMoney(o.costPerUnit, currency)} / ${o.unit}` : o && o.missing.length ? <span className="text-amber-700">no price</span> : ""}
+                <td className="num max-md:order-4 max-md:font-semibold md:whitespace-nowrap">
+                  {err && l.componentKey ? <span className="text-red-700">{err}</span> : cost != null ? money(cost, currency) : o?.missing.length ? <span className="text-amber-700">No price</span> : "—"}
+                  {o?.costPerUnit != null && <div className="text-[13px] font-normal text-stone-500">{unitMoney(o.costPerUnit, currency)} / {o.unit}</div>}
                 </td>
-                <td className="num whitespace-nowrap">{err && l.componentKey ? <span className="text-red-700">{err}</span> : cost != null ? money(cost, currency) : "—"}</td>
-                <td className="num text-stone-500">{cost != null && total > 0 ? `${((cost / total) * 100).toFixed(0)}%` : ""}</td>
-                {showNotes && <td><input className="input py-1" value={l.notes} onChange={(e) => state.update(l.key, { notes: e.target.value })} /></td>}
-                <td><button className="text-sm text-stone-400 hover:text-red-700" onClick={() => state.remove(l.key)} aria-label="Remove line">✕</button></td>
+                <td className="max-md:order-5 max-md:col-span-2">
+                  {share != null && (
+                    <div className="md:w-14">
+                      <span className="mb-1.5 block tabular-nums max-md:hidden">{share.toFixed(0)}%</span>
+                      <div aria-hidden="true" className="h-1.5 rounded-full bg-track"><div className="h-full rounded-full bg-bar" style={{ width: `${share}%` }} /></div>
+                    </div>
+                  )}
+                </td>
+                <td className="max-md:order-2 max-md:self-start max-md:justify-self-end md:!pl-0">
+                  <button type="button" className="flex size-11 items-center justify-center text-stone-500 hover:text-red-700" onClick={() => state.remove(l.key)} aria-label={`Remove ${l.search || "line"}`}><Icon name="close" size={18} /></button>
+                </td>
               </tr>
             );
           })}
-          <tr><td colSpan={showNotes ? 8 : 7}><button className="btn-secondary" onClick={state.add}>+ Add line</button></td></tr>
         </tbody>
       </table>
+      <div className="px-4 py-3"><button type="button" className="btn-secondary max-md:w-full" onClick={state.add}>Add line</button></div>
     </div>
   );
 }

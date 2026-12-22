@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
-import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { ChannelSettings } from "@/components/ChannelSettings";
 import { pickRestaurant } from "@/lib/queries";
 import { loadChannelView } from "@/lib/channel-data";
@@ -10,7 +8,7 @@ import { money, num } from "@/lib/format";
 
 export default async function ChannelsPage({ searchParams }: { searchParams: Promise<{ restaurant?: string }> }) {
   const sp = await searchParams;
-  const { restaurants, selected } = await pickRestaurant(sp.restaurant);
+  const { selected } = await pickRestaurant(sp.restaurant);
   const all = await db.channel.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   const view = selected ? await loadChannelView(selected) : null;
   const cur = selected?.currency ?? "PKR";
@@ -33,18 +31,17 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
         <section className="card overflow-x-auto p-0">
           <div className="flex flex-wrap items-center justify-between gap-2 p-4">
             <div>
-              <h2 className="font-semibold">Profit per item by channel</h2>
+              <h2 className="h2">Profit per item by channel</h2>
               <p className="hint">
                 Margin = price without GST − commission − food cost − packaging. &quot;To match&quot; is the price that keeps the {view.base?.name ?? "base"} margin.
                 {unpriced > 0 && ` ${unpriced} item(s) without a saved menu price are left out.`}
               </p>
             </div>
-            {restaurants.length > 1 && <Suspense><RestaurantPicker restaurants={restaurants} selectedId={selected?.id} /></Suspense>}
           </div>
           <table className="table">
             <thead>
               <tr>
-                <th>Item</th>
+                <th className="sticky left-0 bg-white">Dish</th>
                 <th className="num">Food cost</th>
                 <th className="num">Packaging</th>
                 {view.channels.map((c) => (
@@ -55,7 +52,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
             <tbody>
               {priced.map((i) => (
                 <tr key={i.id}>
-                  <td className="whitespace-nowrap"><Link href={`/menu/${i.id}?restaurant=${selected!.id}`} className="link">{i.name}</Link></td>
+                  <td className="sticky left-0 bg-white font-semibold max-md:max-w-36 md:whitespace-nowrap"><Link href={`/menu/${i.id}?restaurant=${selected!.id}`} className="link">{i.name}</Link></td>
                   <td className="num whitespace-nowrap">{money(i.foodCost, cur)}</td>
                   <td className="num whitespace-nowrap">{i.packagingCost ? money(i.packagingCost, cur) : <span className="text-stone-400">none</span>}</td>
                   {i.byChannel.map((r, k) => (
@@ -64,7 +61,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                 </tr>
               ))}
               {priced.length === 0 && (
-                <tr><td colSpan={3 + view.channels.length * 2} className="py-8 text-center text-stone-500">Save menu prices on the Menu pricing screen first.</td></tr>
+                <tr><td colSpan={3 + view.channels.length * 2} className="py-8 text-center text-stone-500">Save menu prices on the Menu prices screen first.</td></tr>
               )}
             </tbody>
           </table>

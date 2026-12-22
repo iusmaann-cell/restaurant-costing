@@ -39,13 +39,13 @@ export default async function SnapshotPage({ params }: { params: Promise<{ id: s
       </div>
       {p.note && <p className="card mb-6 text-sm">Note: {p.note}</p>}
       <section className="card mb-6 overflow-x-auto">
-        <h2 className="mb-2 font-semibold">Recipe cost when the price was set</h2>
+        <h2 className="mb-2 h2">Recipe cost when the price was set</h2>
         <table className="table">
           <thead><tr><th>Component</th><th className="num">Qty</th><th className="num">Cost then</th><th className="num">Share</th></tr></thead>
           <tbody>
             {snap.lines.map((l, i) => (
               <tr key={i}>
-                <td>{l.name}{l.kind === "prep" && <span className="ml-1 text-xs text-violet-700">prep</span>}</td>
+                <td>{l.name}{l.kind === "prep" && <span className="ml-1 text-xs text-stone-500">prep</span>}</td>
                 <td className="num">{num(l.quantity, 4)} {l.unit}</td>
                 <td className="num">{l.cost == null ? (l.error ? <span className="text-red-700">{l.error}</span> : "—") : money(l.cost, cur)}</td>
                 <td className="num text-stone-500">{l.cost != null && Number(p.cost) > 0 ? `${((l.cost / Number(p.cost)) * 100).toFixed(0)}%` : ""}</td>
@@ -55,7 +55,7 @@ export default async function SnapshotPage({ params }: { params: Promise<{ id: s
         </table>
       </section>
       <section className="card overflow-x-auto">
-        <h2 className="mb-2 font-semibold">Ingredient prices used</h2>
+        <h2 className="mb-2 h2">Ingredient prices used</h2>
         <table className="table">
           <thead><tr><th>Ingredient</th><th>Purchase unit</th><th className="num">Price then</th><th>Price date</th><th className="num">Cost per usable unit then</th><th className="num">Price today</th><th className="num">Change</th></tr></thead>
           <tbody>

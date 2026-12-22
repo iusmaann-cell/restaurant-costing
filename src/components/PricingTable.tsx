@@ -6,13 +6,8 @@ import { saveMenuPrices } from "@/actions/pricing";
 import { foodCostPct, netPrice, type PriceSettings } from "@/lib/pricing";
 import type { PricingRow } from "@/lib/pricing-data";
 import { money, num } from "@/lib/format";
-
-function Pct({ value, target }: { value: number | null | undefined; target: number }) {
-  if (value == null) return <span className="text-stone-400">—</span>;
-  const over = value > target + 0.05;
-  const near = !over && value > target - 2;
-  return <span className={`font-medium ${over ? "text-red-700" : near ? "text-amber-700" : "text-emerald-700"}`}>{value.toFixed(1)}%</span>;
-}
+import { FoodCost, FoodCostBar, isOver } from "./FoodCostBar";
+import { SetPriceDialog } from "./SetPriceDialog";
 
 type Filter = "all" | "over" | "unpriced" | "drift";
 
@@ -25,6 +20,7 @@ export function PricingTable(props: { restaurantId: string; currency: string; to
   const [q, setQ] = useState("");
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   const [pending, start] = useTransition();
+  const [editing, setEditing] = useState<PricingRow | null>(null);
 
   const parsed = (id: string) => {
     const v = values[id]?.replace(/,/g, "").trim();
@@ -40,15 +36,21 @@ export function PricingTable(props: { restaurantId: string; currency: string; to
 
   const counts = useMemo(
     () => ({
-      over: props.rows.filter((r) => r.current?.foodCostPctNow != null && r.current.foodCostPctNow > r.target + 0.05).length,
+      over: props.rows.filter((r) => isOver(r.current?.foodCostPctNow, r.target)).length,
       unpriced: props.rows.filter((r) => !r.current).length,
       drift: props.rows.filter((r) => r.current?.costChangePct != null && Math.abs(r.current.costChangePct) >= 5).length,
     }),
     [props.rows],
   );
-  const visible = props.rows.filter((r) => {
+  // What needs a decision comes first: furthest above target, then no price yet, then the rest by category.
+  const sorted = useMemo(() => {
+    const rank = (r: PricingRow) => (isOver(r.current?.foodCostPctNow, r.target) ? 0 : r.current ? 2 : 1);
+    const gap = (r: PricingRow) => (r.current?.foodCostPctNow ?? 0) - r.target;
+    return [...props.rows].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? gap(b) - gap(a) : 0));
+  }, [props.rows]);
+  const visible = sorted.filter((r) => {
     if (q && !`${r.name} ${r.category ?? ""} ${r.code ?? ""}`.toLowerCase().includes(q.toLowerCase())) return false;
-    if (filter === "over") return r.current?.foodCostPctNow != null && r.current.foodCostPctNow > r.target + 0.05;
+    if (filter === "over") return isOver(r.current?.foodCostPctNow, r.target);
     if (filter === "unpriced") return !r.current;
     if (filter === "drift") return r.current?.costChangePct != null && Math.abs(r.current.costChangePct) >= 5;
     return true;
@@ -74,112 +76,148 @@ export function PricingTable(props: { restaurantId: string; currency: string; to
       else {
         setValues({});
         setNotes({});
-        setMsg({ ok: `Saved ${res.saved} price${res.saved === 1 ? "" : "s"} with their cost snapshots.` });
+        setMsg({ ok: `Saved ${res.saved} price${res.saved === 1 ? "" : "s"} with today\u2019s costs.` });
       }
     });
   }
 
-  const tab = (f: Filter, label: string, n?: number) => (
-    <button key={f} className={filter === f ? "btn" : "btn-secondary"} onClick={() => setFilter(f)}>
-      {label}{n != null && n > 0 ? ` (${n})` : ""}
+  const tab = (f: Filter, label: string, n: number) => (
+    <button key={f} type="button" aria-pressed={filter === f} className={`chip ${filter === f ? "chip-on" : ""}`} onClick={() => setFilter(f)}>
+      {label} {n}
     </button>
   );
+  const over = (r: PricingRow) => isOver(r.current?.foodCostPctNow, r.target);
+  const needsPrice = (r: PricingRow) => r.suggested != null && (!r.current || over(r));
+  const suggestable = visible.filter(needsPrice);
+
+  const costChange = (r: PricingRow) => {
+    const c = r.current?.costChangePct;
+    if (c == null) return null;
+    if (Math.abs(c) < 0.05) return <span className="text-stone-500">No change since priced</span>;
+    return <span className={c >= 5 ? "text-red-700" : "text-stone-500"}>{c > 0 ? "Up" : "Down"} {Math.abs(c).toFixed(1)}% since priced</span>;
+  };
+  const cost = (r: PricingRow) =>
+    r.hasRecipe ? (
+      <>
+        {money(r.cost, cur)}
+        {!r.costComplete && <span className="ml-1 rounded bg-amber-100 px-1 text-xs text-amber-800" title={[...r.missing.map((m) => `No price: ${m}`), ...r.errors].join("\n")}>incomplete</span>}
+      </>
+    ) : (
+      <span className="text-amber-700">No recipe</span>
+    );
+
+  const status = msg.error ?? (invalid > 0 ? `${invalid} price${invalid === 1 ? " is" : "s are"} not a number` : changed.length ? `${changed.length} new price${changed.length === 1 ? "" : "s"} ready to save` : (msg.ok ?? "Type a new price, or use the suggested one"));
 
   return (
     <>
-      <div className="card mb-4 flex flex-wrap items-end gap-3">
-        <div className="flex flex-wrap gap-2">
-          {tab("all", "All items")}
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+        <div className="chips">
+          {tab("all", "All dishes", props.rows.length)}
           {tab("over", "Above target", counts.over)}
-          {tab("drift", "Cost changed 5%+", counts.drift)}
+          {tab("drift", "Cost moved 5%+", counts.drift)}
           {tab("unpriced", "No price yet", counts.unpriced)}
         </div>
-        <input className="input w-48" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="ml-auto flex flex-wrap items-end gap-3">
-          <button className="btn-secondary" onClick={() => fillSuggested(visible.map((r) => r.id))}>Fill suggested prices</button>
-          <div>
-            <label className="label">Effective date</label>
-            <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
-          </div>
-          <button className="btn" disabled={pending || changed.length === 0 || invalid > 0} onClick={save}>
-            {pending ? "Saving…" : `Save ${changed.length || ""} price${changed.length === 1 ? "" : "s"}`}
-          </button>
-        </div>
-        {(msg.ok || msg.error || invalid > 0) && (
-          <p className={`w-full text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.ok ?? msg.error ?? `${invalid} invalid price(s)`}</p>
-        )}
+        <input type="search" aria-label="Search dishes" className="input md:ml-auto md:w-56" placeholder="Search dishes" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" className="btn-secondary max-md:hidden" disabled={suggestable.length === 0} onClick={() => fillSuggested(suggestable.map((r) => r.id))}>Fill suggested prices</button>
       </div>
-      <div className="card overflow-x-auto p-0">
+
+      {/* Phone: tap a dish to set its price */}
+      {msg.ok && <p role="status" className="mb-3 font-semibold text-emerald-700 md:hidden">{msg.ok}</p>}
+      <ul className="overflow-hidden rounded-xl border border-stone-200 bg-white md:hidden">
+        {visible.map((r) => (
+          <li key={r.id} className="border-t border-stone-200 first:border-t-0">
+            <button type="button" className="flex w-full flex-col gap-2.5 px-4 py-3.5 text-left" onClick={() => { setMsg({}); setEditing(r); }}>
+              <span className="flex w-full justify-between gap-3 font-semibold">
+                <span>{r.name}</span>
+                <span className={`tabular-nums ${over(r) ? "text-red-700" : r.current ? "" : "text-emerald-700"}`}>
+                  {r.current ? (r.current.foodCostPctNow == null ? "—" : `${r.current.foodCostPctNow.toFixed(1)}%`) : "Set price"}
+                </span>
+              </span>
+              <FoodCostBar value={r.current?.foodCostPctNow} target={r.target} height={6} />
+              <span className="flex w-full justify-between gap-3 text-sm text-stone-500 tabular-nums">
+                <span>Cost {cost(r)}</span>
+                <span>{r.current ? money(r.current.price, cur, 0) : "No price"}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+        {visible.length === 0 && <li className="px-4 py-8 text-center text-stone-500">Nothing to show.</li>}
+      </ul>
+
+      <div className="card overflow-x-auto p-0 max-md:hidden">
         <table className="table">
           <thead>
-            <tr>
-              <th>Menu item</th>
-              <th className="num">Cost now</th>
-              <th className="num">Menu price</th>
-              <th className="num">Food cost now</th>
-              <th className="num">Target</th>
-              <th className="num">Cost change since priced</th>
-              <th className="num">Suggested</th>
-              <th className="w-32">New price</th>
-              <th className="num">New food cost</th>
-              <th>Note</th>
-            </tr>
+            <tr><th>Dish</th><th className="num">Cost now</th><th className="num">Price</th><th className="w-40">Food cost</th><th>New price</th><th className="w-44">New food cost</th></tr>
           </thead>
           <tbody>
             {visible.map((r) => {
               const n = parsed(r.id);
-              const newFc = n && !Number.isNaN(n) ? foodCostPct(r.cost, netPrice(n, settings)) : null;
+              const ok = n != null && !Number.isNaN(n);
+              const newFc = ok && r.cost > 0 ? foodCostPct(r.cost, netPrice(n, settings)) : null;
               return (
-                <tr key={r.id} className={n ? "bg-emerald-50/50" : ""}>
+                <tr key={r.id} className={ok ? "bg-emerald-50" : ""}>
                   <td>
-                    <Link href={`/menu/${r.id}?restaurant=${props.restaurantId}`} className="link font-medium">{r.name}</Link>
-                    {r.category && <span className="ml-2 text-xs text-stone-400">{r.category}</span>}
+                    <Link href={`/menu/${r.id}?restaurant=${props.restaurantId}`} className="font-semibold hover:underline">{r.name}</Link>
+                    <div className="text-[13px] text-stone-500">{r.category ?? "No category"}, target {num(r.target, 1)}%</div>
                   </td>
-                  <td className="num whitespace-nowrap">
-                    {r.hasRecipe ? money(r.cost, cur) : <span className="text-amber-700">no recipe</span>}
-                    {r.hasRecipe && !r.costComplete && (
-                      <span className="ml-1 rounded bg-amber-100 px-1 text-xs text-amber-800" title={[...r.missing.map((m) => `No price: ${m}`), ...r.errors].join("\n")}>incomplete</span>
-                    )}
-                  </td>
-                  <td className="num whitespace-nowrap">{r.current ? money(r.current.price, cur, 0) : "—"}</td>
-                  <td className="num"><Pct value={r.current?.foodCostPctNow} target={r.target} /></td>
-                  <td className="num text-stone-500">{num(r.target, 1)}%</td>
-                  <td className="num">
-                    {r.current?.costChangePct != null && Math.abs(r.current.costChangePct) >= 0.05 ? (
-                      <span className={r.current.costChangePct > 0 ? "text-red-700" : "text-emerald-700"}>
-                        {r.current.costChangePct > 0 ? "▲" : "▼"} {Math.abs(r.current.costChangePct).toFixed(1)}%
-                      </span>
-                    ) : (
-                      <span className="text-stone-400">—</span>
-                    )}
-                  </td>
-                  <td className="num whitespace-nowrap">
-                    {r.suggested ? (
-                      <button className="link" title="Use this price" onClick={() => setValues((v) => ({ ...v, [r.id]: String(r.suggested) }))}>
-                        {money(r.suggested, cur, 0)}
-                      </button>
-                    ) : "—"}
+                  <td className="num whitespace-nowrap">{cost(r)}<div className="text-[13px]">{costChange(r)}</div></td>
+                  <td className="num whitespace-nowrap">{r.current ? money(r.current.price, cur, 0) : <span className="text-stone-500">Not set</span>}</td>
+                  <td><FoodCost value={r.current?.foodCostPctNow} target={r.target} /></td>
+                  <td>
+                    <div className="flex items-center gap-1">
+                      <input
+                        aria-label={`New price for ${r.name}`}
+                        className={`input w-28 text-right font-semibold tabular-nums ${Number.isNaN(n as number) ? "border-red-500" : ""}`}
+                        inputMode="decimal"
+                        value={values[r.id] ?? ""}
+                        onChange={(e) => { setMsg({}); setValues((v) => ({ ...v, [r.id]: e.target.value })); }}
+                      />
+                      {needsPrice(r) ? (
+                        <button type="button" className="min-h-11 px-2 text-sm font-semibold whitespace-nowrap text-emerald-700 hover:underline" onClick={() => fillSuggested([r.id])}>Use {num(r.suggested)}</button>
+                      ) : (
+                        r.current?.foodCostPctNow != null && <span className="px-2 text-sm whitespace-nowrap text-stone-500">On target</span>
+                      )}
+                    </div>
                   </td>
                   <td>
-                    <input
-                      className={`input py-1 text-right ${Number.isNaN(n as number) ? "border-red-500" : ""}`}
-                      inputMode="decimal"
-                      value={values[r.id] ?? ""}
-                      onChange={(e) => setValues((v) => ({ ...v, [r.id]: e.target.value }))}
-                    />
+                    {ok && (
+                      <div className="flex flex-col gap-2">
+                        {newFc != null && <FoodCost value={newFc} target={r.target} />}
+                        <input aria-label={`Note for ${r.name}`} placeholder="Note (optional)" className="w-full border-b border-stone-300 bg-transparent py-1 text-sm" value={notes[r.id] ?? ""} onChange={(e) => setNotes((x) => ({ ...x, [r.id]: e.target.value }))} />
+                      </div>
+                    )}
                   </td>
-                  <td className="num"><Pct value={newFc} target={r.target} /></td>
-                  <td><input className="input py-1" value={notes[r.id] ?? ""} onChange={(e) => setNotes((x) => ({ ...x, [r.id]: e.target.value }))} /></td>
                 </tr>
               );
             })}
-            {visible.length === 0 && <tr><td colSpan={10} className="py-8 text-center text-stone-500">Nothing to show.</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-stone-500">Nothing to show.</td></tr>}
           </tbody>
         </table>
       </div>
+      <div className="save-bar max-md:hidden">
+        <span role="status" className="font-semibold">{status}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-[15px]">From <input type="date" className="input w-auto text-ink" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <button type="button" className="btn-secondary" disabled={pending || changed.length === 0 || invalid > 0} onClick={save}>
+            {pending ? "Saving…" : `Save ${changed.length || ""} price${changed.length === 1 ? "" : "s"}`}
+          </button>
+        </div>
+      </div>
       <p className="hint mt-3">
-        Food cost % = cost ÷ price {settings.includesGst ? `excluding ${settings.gstPercent}% GST` : "(prices exclude GST)"}. Suggested prices aim for the target and are rounded by the restaurant&apos;s rounding rule.
+        Food cost % = cost ÷ price {settings.includesGst ? `excluding ${num(settings.gstPercent)}% GST` : "(prices exclude GST)"}. The mark on each bar is the target. Suggested prices use the restaurant&apos;s rounding rule.
       </p>
+      {editing && (
+        <SetPriceDialog
+          key={editing.id}
+          item={{ id: editing.id, name: editing.name, cost: editing.cost, costComplete: editing.costComplete, target: editing.target, price: editing.current?.price ?? null, suggested: editing.suggested }}
+          restaurantId={props.restaurantId}
+          currency={cur}
+          settings={settings}
+          today={props.today}
+          onClose={() => setEditing(null)}
+          onSaved={(name, price) => setMsg({ ok: `Saved ${name} at ${money(price, cur, 0)}.` })}
+        />
+      )}
     </>
   );
 }

@@ -22,11 +22,11 @@ export default async function UsersPage() {
         subtitle={<>The main login (username <b>admin</b>, password from Railway) is always an owner. Add staff here with their own login.</>}
       />
       <div className="card mb-6">
-        <h2 className="mb-3 font-semibold">Add a user</h2>
+        <h2 className="mb-3 h2">Add a user</h2>
         <UserEditor restaurants={restaurants} />
       </div>
       <div className="card overflow-x-auto p-0">
-        <table className="table">
+        <table className="table table-stack">
           <thead>
             <tr>
               <th>Name</th>

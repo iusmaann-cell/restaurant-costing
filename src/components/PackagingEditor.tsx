@@ -24,7 +24,7 @@ export function PackagingEditor({ menuItemId, options, initial, currency }: { me
   };
   return (
     <section className="card mt-6">
-      <h2 className="font-semibold">Takeaway and delivery packaging</h2>
+      <h2 className="h2">Takeaway and delivery packaging</h2>
       <p className="hint">Added to the cost only on channels that use packaging. Add boxes, bags, sauce cups and cutlery as ingredients first.</p>
       <RecipeLinesTable state={rl} selectable={selectable} currency={currency} listId="packaging-options" showNotes={false} />
       <div className="mt-3 flex items-center gap-3">

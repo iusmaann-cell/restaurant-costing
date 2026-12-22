@@ -13,7 +13,7 @@ export default async function SuppliersPage() {
       <PageHeader title="Suppliers" subtitle="Optional. Pick a supplier when entering a price to see where each price came from." />
       <div className="card mb-6"><SupplierForm /></div>
       <div className="card overflow-x-auto p-0">
-        <table className="table">
+        <table className="table table-stack">
           <thead><tr><th>Name</th><th>Phone</th><th>Notes</th><th className="num">Price entries</th><th></th></tr></thead>
           <tbody>
             {suppliers.map((s) => (

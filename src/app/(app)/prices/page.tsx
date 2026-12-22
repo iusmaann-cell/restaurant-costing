@@ -1,12 +1,10 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
-import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { PriceEntryTable } from "@/components/PriceEntryTable";
 import { currentPrices, ingredientInput } from "@/lib/prices";
 import { pickRestaurant } from "@/lib/queries";
-import { date, isoDate, packLabel } from "@/lib/format";
+import { date, todayIso, packLabel } from "@/lib/format";
 
 export default async function PricesPage({ searchParams }: { searchParams: Promise<{ restaurant?: string }> }) {
   const sp = await searchParams;
@@ -26,14 +24,14 @@ export default async function PricesPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader
-        title="Price entry"
-        subtitle="Type new prices for anything that changed and save them all at once. Older prices stay in the history."
-        actions={<Suspense><RestaurantPicker restaurants={restaurants} selectedId={selected.id} /></Suspense>}
+        title="Today's ingredient prices"
+        subtitle="Enter the price you paid for one pack. The app works out the cost per gram, ml or piece, and older prices stay in the history."
       />
       <PriceEntryTable
+        key={selected.id}
         restaurantId={selected.id}
         currency={selected.currency}
-        today={isoDate(new Date())}
+        today={todayIso()}
         suppliers={suppliers.map((s) => ({ id: s.id, name: s.name }))}
         rows={ingredients.map((i) => {
           const p = prices.get(i.id);

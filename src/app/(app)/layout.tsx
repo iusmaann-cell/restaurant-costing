@@ -1,6 +1,11 @@
-import { Nav } from "@/components/Nav";
-import { logout } from "@/actions/auth";
+import { Suspense } from "react";
+import { cookies } from "next/headers";
+import { BottomNav, Sidebar, TopBar } from "@/components/Shell";
+import { RestaurantPicker } from "@/components/RestaurantPicker";
+import { SignOut } from "@/components/SignOut";
 import { pageRole } from "@/lib/auth";
+import { activeRestaurants } from "@/lib/queries";
+import { RESTAURANT_COOKIE } from "@/lib/restaurant-cookie";
 
 export const dynamic = "force-dynamic";
 
@@ -8,21 +13,25 @@ const ROLE_LABEL = { owner: "Owner", manager: "Manager", pricer: "Price entry" }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await pageRole("pricer");
+  const restaurants = (await activeRestaurants()).map((r) => ({ id: r.id, name: r.name }));
+  const savedId = (await cookies()).get(RESTAURANT_COOKIE)?.value;
+  const today = new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", timeZone: "Asia/Karachi" });
   return (
     <div className="md:flex">
-      <aside className="border-b border-stone-200 bg-white p-3 md:sticky md:top-0 md:h-screen md:w-56 md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0">
-        <div className="mb-3 px-3 text-base font-semibold text-emerald-800">Restaurant Costing</div>
-        <Nav role={session.role} />
-        <div className="mt-4 flex items-center justify-between gap-2 px-3 md:block">
-          <div className="text-xs text-stone-500">
-            {session.name} · {ROLE_LABEL[session.role]}
-          </div>
-          <form action={logout} className="md:mt-1">
-            <button className="text-sm text-stone-500 hover:text-stone-800">Sign out</button>
-          </form>
-        </div>
-      </aside>
-      <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
+      <Sidebar role={session.role}>
+        <div className="font-medium text-white">{session.name}</div>
+        <div>{ROLE_LABEL[session.role]}</div>
+        <SignOut className="mt-1 min-h-11 hover:text-white" />
+      </Sidebar>
+      <div className="min-w-0 flex-1">
+        <TopBar
+          role={session.role}
+          today={today}
+          picker={<Suspense><RestaurantPicker restaurants={restaurants} savedId={savedId} /></Suspense>}
+        />
+        <main className="max-w-7xl p-4 pb-28 md:p-8">{children}</main>
+      </div>
+      <BottomNav role={session.role} />
     </div>
   );
 }

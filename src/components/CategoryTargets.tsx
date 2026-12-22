@@ -12,7 +12,7 @@ export function CategoryTargets(props: { restaurantId: string; defaultTarget: nu
   if (props.categories.length === 0) return null;
   return (
     <section className="card mt-6 max-w-2xl">
-      <h2 className="font-semibold">Target food cost % by menu category</h2>
+      <h2 className="h2">Target food cost % by menu category</h2>
       <p className="hint mb-3">Leave blank to use the restaurant target ({props.defaultTarget}%).</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {props.categories.map((c) => (

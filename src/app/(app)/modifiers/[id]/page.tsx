@@ -1,9 +1,7 @@
-import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/PageHeader";
 import { ModifierGroupEditor } from "@/components/ModifierGroupEditor";
-import { RestaurantPicker } from "@/components/RestaurantPicker";
 import { editorData } from "@/lib/recipe-pages";
 import { groupInitial } from "@/lib/modifier-data";
 
@@ -23,7 +21,6 @@ export default async function ModifierGroupPage({ params, searchParams }: { para
       <PageHeader
         title={g.name}
         subtitle="Choice group"
-        actions={d.restaurants.length > 1 && <Suspense><RestaurantPicker restaurants={d.restaurants} selectedId={d.selected?.id} /></Suspense>}
       />
       <ModifierGroupEditor
         initial={groupInitial(g)}

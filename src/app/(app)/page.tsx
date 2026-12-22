@@ -1,156 +1,208 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { activeRestaurants } from "@/lib/queries";
+import { pickRestaurant } from "@/lib/queries";
 import { PageHeader } from "@/components/PageHeader";
+import { FoodCost, FoodCostBar, isOver } from "@/components/FoodCostBar";
 import { Change } from "@/components/Change";
-import { pctChange } from "@/lib/costing";
-import { date, money } from "@/lib/format";
-import { loadPricing } from "@/lib/pricing-data";
+import { currentPrices } from "@/lib/prices";
+import { date, money, num } from "@/lib/format";
+import { loadPricing, type PricingRow } from "@/lib/pricing-data";
+import { netPrice } from "@/lib/pricing";
+import { toCostLines } from "@/lib/recipe-data";
 
-export default async function Dashboard() {
-  const [menuCount, prepCount] = await Promise.all([db.menuItem.count({ where: { active: true } }), db.prepItem.count({ where: { active: true } })]);
-  const [restaurantCount, ingredientCount, supplierCount, recent, restaurants] = await Promise.all([
-    db.restaurant.count({ where: { active: true } }),
-    db.ingredient.count({ where: { active: true } }),
-    db.supplier.count({ where: { active: true } }),
-    db.ingredientPrice.findMany({
-      orderBy: [{ createdAt: "desc" }],
-      take: 15,
-      include: { ingredient: true, restaurant: true },
-    }),
-    activeRestaurants(),
+const MOVED_DAYS = 60;
+const dishes = (n: number) => `${n} dish${n === 1 ? "" : "es"}`;
+
+/** Total food cost over total price without GST, one of each priced dish. */
+function menuFoodCost(rows: PricingRow[]): number | null {
+  const priced = rows.filter((r) => r.current && r.hasRecipe);
+  const net = priced.reduce((s, r) => s + netPrice(r.current!.price, r.current!), 0);
+  return net > 0 ? (priced.reduce((s, r) => s + r.cost, 0) / net) * 100 : null;
+}
+
+export default async function OverviewPage({ searchParams }: { searchParams: Promise<{ restaurant?: string }> }) {
+  const { restaurants, selected } = await pickRestaurant((await searchParams).restaurant);
+  const [ingredients, menuCount] = await Promise.all([
+    db.ingredient.findMany({ where: { active: true }, select: { id: true, name: true } }),
+    db.menuItem.count({ where: { active: true } }),
   ]);
+  if (!selected || ingredients.length === 0 || menuCount === 0)
+    return <GettingStarted hasRestaurant={!!selected} hasIngredients={ingredients.length > 0} hasMenu={menuCount > 0} />;
 
-  // How many active ingredients still have no price, per restaurant.
-  const pricedCounts = await db.ingredientPrice.groupBy({
-    by: ["restaurantId", "ingredientId"],
-    where: { ingredient: { active: true } },
-  });
-  const pricedByRestaurant = new Map<string, number>();
-  pricedCounts.forEach((p) => pricedByRestaurant.set(p.restaurantId, (pricedByRestaurant.get(p.restaurantId) ?? 0) + 1));
+  const all = await Promise.all(restaurants.map(async (r) => ({ r, p: await loadPricing(r), prices: await currentPrices(r.id) })));
+  const here = all.find((x) => x.r.id === selected.id)!;
+  const { rows, items, coster } = here.p;
+  const cur = selected.currency;
+  const target = Number(selected.targetFoodCostPct);
+  const over = rows
+    .filter((r) => isOver(r.current?.foodCostPctNow, r.target))
+    .sort((a, b) => b.current!.foodCostPctNow! - b.target - (a.current!.foodCostPctNow! - a.target));
+  const unpriced = rows.filter((r) => !r.current).length;
+  const priced = rows.length - unpriced;
+  const avg = menuFoodCost(rows);
 
-  // Previous price for each recent entry, to show the change.
-  const prevs = await Promise.all(
-    recent.map((p) =>
-      db.ingredientPrice.findFirst({
-        where: {
-          restaurantId: p.restaurantId,
-          ingredientId: p.ingredientId,
-          OR: [{ effectiveDate: { lt: p.effectiveDate } }, { effectiveDate: p.effectiveDate, createdAt: { lt: p.createdAt } }],
-        },
-        orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }],
-      }),
-    ),
-  );
+  // Ingredient prices that changed lately, with how many dishes here use them.
+  const names = new Map(ingredients.map((i) => [i.id, i.name]));
+  const used = new Map<string, number>();
+  for (const m of items) for (const id of coster.ingredientsUsed(toCostLines(m.lines)).keys()) used.set(id, (used.get(id) ?? 0) + 1);
+  const since = new Date(Date.now() - MOVED_DAYS * 86400_000);
+  const moves = [...here.prices.values()]
+    .filter((p) => p.changePct != null && Math.abs(p.changePct) >= 0.05 && p.effectiveDate >= since && names.has(p.ingredientId))
+    .map((p) => ({ ...p, name: names.get(p.ingredientId)!, dishes: used.get(p.ingredientId) ?? 0 }))
+    .sort((a, b) => Math.abs(b.changePct!) - Math.abs(a.changePct!))
+    .slice(0, 4);
+  const jump = moves.find((m) => m.changePct! > 0 && m.dishes > 0);
 
-  // Items whose food cost % is now above target, across restaurants.
-  const pricing = await Promise.all(restaurants.map(async (r) => ({ r, p: await loadPricing(r) })));
-  const overTarget = pricing
-    .flatMap(({ r, p }) =>
-      p.rows
-        .filter((x) => x.current?.foodCostPctNow != null && x.current.foodCostPctNow > x.target + 0.05)
-        .map((x) => ({ r, x, gap: x.current!.foodCostPctNow! - x.target })),
-    )
-    .sort((a, b) => b.gap - a.gap);
-  const unpriced = pricing.reduce((s, { p }) => s + p.rows.filter((x) => !x.current).length, 0);
-
-  const empty = restaurantCount === 0 || ingredientCount === 0 || menuCount === 0;
+  const title = over.length ? `${dishes(over.length)} need${over.length === 1 ? "s" : ""} a new price` : priced === 0 ? "Set your first menu prices" : "Every priced dish is on target";
   return (
     <>
-      <PageHeader title="Dashboard" actions={<><Link href="/alerts" className="btn-secondary">Alerts</Link><Link href="/what-if" className="btn-secondary">What-if</Link></>} />
-      {empty && (
-        <div className="card mb-6 space-y-2 border-emerald-200 bg-emerald-50">
-          <h2 className="font-semibold">Getting started</h2>
-          <ol className="list-decimal space-y-1 pl-5 text-sm">
-            <li className={restaurantCount ? "text-stone-400 line-through" : ""}><Link href="/restaurants/new" className="link">Add your restaurants</Link></li>
-            <li className={ingredientCount ? "text-stone-400 line-through" : ""}>Add ingredients one by one or with the <Link href="/import" className="link">ingredients Excel template</Link></li>
-            <li>Enter prices on <Link href="/prices" className="link">Price entry</Link> or upload the prices template</li>
-            <li className={menuCount ? "text-stone-400 line-through" : ""}>Add <Link href="/prep-items" className="link">prep items</Link> and <Link href="/menu" className="link">menu items</Link> with their recipes, or upload the <Link href="/import?kind=recipes" className="link">recipes template</Link></li>
-          </ol>
-        </div>
+      <PageHeader
+        title={title}
+        subtitle={jump && `${jump.name} went up ${num(jump.changePct, 0)}% on ${date(jump.effectiveDate)}. It is used in ${dishes(jump.dishes)}.`}
+        actions={<Link href="/pricing" className="btn">{over.length ? "Review prices" : "Menu prices"}</Link>}
+      />
+
+      {avg != null && (
+        <section aria-label="Food cost across the menu" className="mb-7 flex flex-col gap-x-10 gap-y-3 md:flex-row md:items-center md:rounded-xl md:border md:border-stone-200 md:bg-white md:p-6">
+          <div className="flex items-baseline justify-between md:block">
+            <div className="text-[15px] text-stone-500">Food cost across the menu</div>
+            <div className={`text-3xl leading-tight font-extrabold tracking-tight tabular-nums md:text-[52px] ${isOver(avg, target) ? "text-red-700" : ""}`}>{avg.toFixed(1)}%</div>
+          </div>
+          <div className="flex-1">
+            <FoodCostBar value={avg} target={target} height={18} />
+            <div className="relative mt-2.5 h-5 text-[13px] text-stone-500">
+              <span>0%</span>
+              <span className="absolute left-[60%] -translate-x-1/2 font-semibold whitespace-nowrap text-ink">Target {num(target, 1)}%</span>
+              <span className="absolute right-0">{num(target / 0.6, 0)}%</span>
+            </div>
+          </div>
+        </section>
       )}
-      <div className="mb-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <Stat label="Menu items" value={menuCount} href="/menu" />
-        <Stat label="Prep items" value={prepCount} href="/prep-items" />
-        <Stat label="Restaurants" value={restaurantCount} href="/restaurants" />
-        <Stat label="Ingredients" value={ingredientCount} href="/ingredients" />
-        <Stat label="Suppliers" value={supplierCount} href="/suppliers" />
-      </div>
-      {menuCount > 0 && (
-        <section className="card mb-6 overflow-x-auto">
+
+      <div className="mb-7 grid items-start gap-7 lg:grid-cols-2">
+        <section>
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-semibold">Food cost above target {overTarget.length > 0 && <span className="ml-1 rounded bg-red-100 px-2 text-sm text-red-800">{overTarget.length}</span>}</h2>
-            {unpriced > 0 && <Link href="/pricing" className="link text-sm">{unpriced} menu item price{unpriced === 1 ? "" : "s"} not set yet</Link>}
+            <h2 className="h2">Above target</h2>
+            {unpriced > 0 && <Link href="/pricing" className="link text-[15px] font-semibold">{dishes(unpriced)} with no price yet</Link>}
           </div>
-          {overTarget.length === 0 ? (
-            <p className="text-sm text-stone-500">Every priced item is within its target.</p>
-          ) : (
-            <table className="table">
-              <thead><tr><th>Menu item</th><th>Restaurant</th><th className="num">Price</th><th className="num">Cost now</th><th className="num">Food cost</th><th className="num">Target</th><th className="num">Suggested</th></tr></thead>
-              <tbody>
-                {overTarget.slice(0, 10).map(({ r, x }) => (
-                  <tr key={`${r.id}${x.id}`}>
-                    <td><Link className="link" href={`/menu/${x.id}?restaurant=${r.id}`}>{x.name}</Link></td>
-                    <td>{r.name}</td>
-                    <td className="num">{money(x.current!.price, r.currency, 0)}</td>
-                    <td className="num">{money(x.cost, r.currency)}</td>
-                    <td className="num font-medium text-red-700">{x.current!.foodCostPctNow!.toFixed(1)}%</td>
-                    <td className="num">{x.target}%</td>
-                    <td className="num">{x.suggested ? money(x.suggested, r.currency, 0) : "—"}</td>
-                  </tr>
+          <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+            {over.length === 0 ? (
+              <p className="p-5 text-stone-500">{priced ? "Nothing is above target right now." : "Set menu prices to see which dishes cost too much."}</p>
+            ) : (
+              <>
+              <ul className="md:hidden">
+                {over.slice(0, 6).map((r) => (
+                  <li key={r.id} className="border-t border-stone-200 first:border-t-0">
+                    <Link href={`/menu/${r.id}`} className="flex flex-col gap-2.5 px-4 py-3.5">
+                      <span className="flex justify-between gap-3 font-semibold"><span>{r.name}</span><span className="text-red-700 tabular-nums">{r.current!.foodCostPctNow!.toFixed(1)}%</span></span>
+                      <FoodCostBar value={r.current!.foodCostPctNow} target={r.target} height={8} />
+                      <span className="flex justify-between gap-3 text-sm text-stone-500 tabular-nums"><span>Now {money(r.current!.price, cur, 0)}</span><span>Suggested <strong className="text-ink">{r.suggested ? money(r.suggested, cur, 0) : "—"}</strong></span></span>
+                    </Link>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          )}
-          {overTarget.length > 10 && <Link href="/pricing" className="link mt-2 inline-block text-sm">See all on Menu pricing</Link>}
-        </section>
-      )}
-      {restaurants.length > 0 && ingredientCount > 0 && (
-        <section className="card mb-6">
-          <h2 className="mb-3 font-semibold">Price coverage</h2>
-          <div className="space-y-2">
-            {restaurants.map((r) => {
-              const priced = pricedByRestaurant.get(r.id) ?? 0;
-              const pct = Math.round((priced / ingredientCount) * 100);
-              return (
-                <div key={r.id} className="flex items-center gap-3 text-sm">
-                  <span className="w-48 truncate">{r.name}</span>
-                  <div className="h-2 flex-1 rounded bg-stone-100"><div className="h-2 rounded bg-emerald-600" style={{ width: `${pct}%` }} /></div>
-                  <span className="w-40 text-right text-stone-600">{priced} of {ingredientCount} priced</span>
-                  {priced < ingredientCount ? <Link href={`/prices?restaurant=${r.id}`} className="link w-20 text-right">Add prices</Link> : <span className="w-20" />}
-                </div>
-              );
-            })}
+              </ul>
+              <table className="table max-md:hidden">
+                <thead><tr><th>Dish</th><th className="num">Price</th><th>Food cost</th><th className="num">Suggested</th></tr></thead>
+                <tbody>
+                  {over.slice(0, 6).map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        <Link href={`/menu/${r.id}`} className="font-semibold hover:underline">{r.name}</Link>
+                        {Math.abs(r.current!.costChangePct ?? 0) >= 0.5 && <div className="text-[13px] font-normal text-stone-500">Cost {r.current!.costChangePct! > 0 ? "up" : "down"} {num(Math.abs(r.current!.costChangePct!), 0)}% since priced</div>}
+                      </td>
+                      <td className="num whitespace-nowrap">{money(r.current!.price, cur, 0)}</td>
+                      <td><FoodCost value={r.current!.foodCostPctNow} target={r.target} /></td>
+                      <td className="num whitespace-nowrap"><strong className="text-base">{r.suggested ? money(r.suggested, cur, 0) : "—"}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </>
+            )}
           </div>
+          {over.length > 6 && <Link href="/pricing" className="link mt-2 inline-flex min-h-11 items-center text-[15px] font-semibold">See all {over.length} on Menu prices</Link>}
         </section>
-      )}
-      <section className="card overflow-x-auto">
-        <h2 className="mb-3 font-semibold">Latest price entries</h2>
-        <table className="table">
-          <thead><tr><th>Ingredient</th><th>Restaurant</th><th className="num">Price</th><th className="num">Change</th><th>Effective</th></tr></thead>
-          <tbody>
-            {recent.map((p, idx) => (
-              <tr key={p.id}>
-                <td><Link className="link" href={`/ingredients/${p.ingredientId}`}>{p.ingredient.name}</Link></td>
-                <td>{p.restaurant.name}</td>
-                <td className="num">{money(Number(p.price), p.restaurant.currency)}</td>
-                <td className="num"><Change pct={prevs[idx] ? pctChange(Number(p.price), Number(prevs[idx]!.price)) : null} /></td>
-                <td>{date(p.effectiveDate)}</td>
-              </tr>
-            ))}
-            {recent.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-stone-500">No prices entered yet.</td></tr>}
-          </tbody>
-        </table>
+
+        <section>
+          <h2 className="h2 mb-3">What moved</h2>
+          {moves.length === 0 ? (
+            <p className="border-y border-stone-200 py-4 text-stone-500">No ingredient price changed in the last {MOVED_DAYS} days.</p>
+          ) : (
+            <ul className="border-b border-stone-200">
+              {moves.map((m) => (
+                <li key={m.ingredientId} className="flex justify-between gap-4 border-t border-stone-200 py-3.5">
+                  <div>
+                    <Link href={`/ingredients/${m.ingredientId}`} className="font-semibold hover:underline">{m.name}</Link>
+                    <div className="text-[13px] text-stone-500">{date(m.effectiveDate)}, {m.dishes ? `used in ${dishes(m.dishes)}` : "not used in a dish"}</div>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <div className="font-bold"><Change pct={m.changePct} /></div>
+                    <div className="text-[13px] text-stone-500">{num(m.previousPrice)} to {num(m.price)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link href="/prices" className="link mt-1 inline-flex min-h-11 items-center text-[15px] font-semibold">Enter today&apos;s prices</Link>
+        </section>
+      </div>
+
+      <section>
+        <h2 className="h2 mb-3">Your restaurants</h2>
+        <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+          <table className="table table-stack">
+            <thead><tr><th>Restaurant</th><th className="w-1/2">Food cost across the menu</th><th className="num">Ingredients priced</th></tr></thead>
+            <tbody>
+              {all.map(({ r, p, prices }) => {
+                const fc = menuFoodCost(p.rows);
+                const t = Number(r.targetFoodCostPct);
+                const n = ingredients.filter((i) => prices.has(i.id)).length;
+                return (
+                  <tr key={r.id}>
+                    <td><Link href={`/?restaurant=${r.id}`} className="font-semibold hover:underline">{r.name}</Link></td>
+                    <td data-label="Food cost">
+                      {fc == null ? <span className="text-stone-500">No prices set</span> : (
+                        <div className="flex w-full items-center gap-4 max-md:max-w-48">
+                          <strong className={`w-14 tabular-nums ${isOver(fc, t) ? "text-red-700" : ""}`}>{fc.toFixed(1)}%</strong>
+                          <FoodCostBar value={fc} target={t} />
+                        </div>
+                      )}
+                    </td>
+                    <td className="num" data-label="Ingredients priced">
+                      {n < ingredients.length ? <Link href={`/prices?restaurant=${r.id}`} className="link">{n} of {ingredients.length}</Link> : `${n} of ${ingredients.length}`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
     </>
   );
 }
 
-function Stat({ label, value, href }: { label: string; value: number; href: string }) {
+function GettingStarted({ hasRestaurant, hasIngredients, hasMenu }: { hasRestaurant: boolean; hasIngredients: boolean; hasMenu: boolean }) {
+  const steps = [
+    { done: hasRestaurant, href: "/restaurants/new", label: "Add your restaurants" },
+    { done: hasIngredients, href: "/import", label: "Upload your ingredients from Excel" },
+    { done: false, href: "/prices", label: "Enter ingredient prices" },
+    { done: hasMenu, href: "/import?kind=recipes", label: "Upload prep items, dishes and recipes" },
+  ];
   return (
-    <Link href={href} className="card block hover:border-emerald-300">
-      <div className="text-sm text-stone-500">{label}</div>
-      <div className="mt-1 text-3xl font-semibold">{value}</div>
-    </Link>
+    <>
+      <PageHeader title="Set up your costing" subtitle="Four steps, in this order. You can also add ingredients and dishes one by one from their own screens." />
+      <ol className="max-w-xl overflow-hidden rounded-xl border border-stone-200 bg-white">
+        {steps.map((s, i) => (
+          <li key={s.href} className="border-t border-stone-200 first:border-t-0">
+            <Link href={s.href} className="flex min-h-14 items-center gap-4 px-5">
+              <span className="font-bold tabular-nums">{i + 1}</span>
+              <span className={s.done ? "text-stone-500" : "font-semibold text-emerald-700"}>{s.label}</span>
+              {s.done && <span className="ml-auto text-sm text-stone-500">Done</span>}
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }

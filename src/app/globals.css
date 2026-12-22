@@ -1,16 +1,87 @@
 @import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+
+/* Costing palette. Green is for actions and "fine", red only for "needs attention". */
+@theme {
+  --font-sans: "Hanken Grotesk Variable", "Helvetica Neue", Arial, sans-serif;
+  --color-ink: #16211c;
+  --color-pine: #10271e;
+  --color-pine-soft: #24473a;
+  --color-pine-text: #c3d2c9;
+  --color-bar: #4c7a67;
+  --color-track: #e4e9e2;
+
+  --color-stone-50: #f7f9f5;
+  --color-stone-100: #f4f6f2;
+  --color-stone-200: #dfe4dd;
+  --color-stone-300: #bfc8c0;
+  --color-stone-400: #647169;
+  --color-stone-500: #56635b;
+  --color-stone-600: #4a564f;
+  --color-stone-700: #36423b;
+  --color-stone-800: #232f29;
+  --color-stone-900: #16211c;
+
+  --color-emerald-50: #eef5f0;
+  --color-emerald-100: #dcebe2;
+  --color-emerald-200: #bcd6c8;
+  --color-emerald-300: #8fbba5;
+  --color-emerald-400: #4c8f74;
+  --color-emerald-500: #0d6549;
+  --color-emerald-600: #0d6549;
+  --color-emerald-700: #0d6549;
+  --color-emerald-800: #084231;
+  --color-emerald-900: #084231;
+
+  --color-red-50: #fdf3ef;
+  --color-red-100: #fbe9e3;
+  --color-red-300: #e0a593;
+  --color-red-500: #b0321a;
+  --color-red-700: #b0321a;
+  --color-red-800: #8f2713;
+  --color-amber-700: #855400;
+}
+
+@layer base {
+  button:not(:disabled), summary, select, input[type="checkbox"], input[type="range"] { cursor: pointer; }
+  input[type="checkbox"], input[type="range"], input[type="radio"] { accent-color: var(--color-emerald-700); }
+  input[type="checkbox"] { width: 18px; height: 18px; flex: none; }
+  :where(a, button, input, select, textarea, summary):focus-visible { outline: 3px solid #e0a526; outline-offset: 2px; }
+  input[type="file"]::file-selector-button { margin-right: 12px; min-height: 44px; padding: 0 16px; border: 1px solid var(--color-stone-300); border-radius: 8px; background: #fff; font-weight: 600; cursor: pointer; }
+  h1, h2 { letter-spacing: -0.01em; }
+}
 
 @layer components {
-  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50; }
-  .btn-secondary { @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-50; }
-  .btn-danger { @apply inline-flex items-center justify-center rounded-md border border-red-300 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50; }
-  .input { @apply w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none; }
-  .label { @apply mb-1 block text-sm font-medium text-stone-700; }
-  .card { @apply rounded-lg border border-stone-200 bg-white p-5; }
-  .table { @apply w-full text-left text-sm; }
-  .table th { @apply border-b border-stone-200 bg-stone-50 px-3 py-2 font-medium whitespace-nowrap text-stone-600; }
-  .table td { @apply border-b border-stone-100 px-3 py-2 align-middle; }
-  .num { @apply text-right tabular-nums; }
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-emerald-700 bg-emerald-700 px-4 text-[15px] font-semibold whitespace-nowrap text-white hover:bg-emerald-800 disabled:opacity-50; }
+  .btn-secondary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 text-[15px] font-semibold whitespace-nowrap text-ink hover:bg-stone-50 disabled:opacity-50; }
+  .btn-danger { @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-red-300 bg-white px-4 text-[15px] font-semibold whitespace-nowrap text-red-700 hover:bg-red-50; }
+  .chip { @apply inline-flex min-h-11 items-center rounded-full border border-stone-300 bg-white px-4 text-[15px] font-semibold whitespace-nowrap text-ink; }
+  .chip-on { @apply border-pine bg-pine text-white; }
+  .chips { @apply flex gap-2 max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:py-1 md:flex-wrap; scrollbar-width: none; }
+  .input { @apply min-h-11 w-full rounded-lg border border-[#8d998f] bg-white px-3 py-2 text-base; }
+  .label { @apply mb-1.5 block text-sm font-semibold text-ink; }
+  .card { @apply rounded-xl border border-stone-200 bg-white p-5; }
+  .h2 { @apply text-lg font-bold; }
+  .table { @apply w-full text-left text-[15px]; }
+  .table th { @apply border-b border-stone-200 px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-stone-500; }
+  .table td { @apply border-b border-stone-200 px-4 py-3 align-middle; }
+  .table tbody tr:last-child td { @apply border-b-0; }
+  .table .num, .num { @apply text-right tabular-nums; }
   .link { @apply text-emerald-700 hover:underline; }
-  .hint { @apply text-xs text-stone-500; }
+  .hint { @apply text-sm text-stone-500; }
+  .save-bar { @apply sticky z-20 mt-5 flex flex-wrap items-center justify-between gap-3 bg-pine py-3 pr-3 pl-5 text-white max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:-mx-4 md:bottom-4 md:rounded-xl; }
+}
+
+/* On a phone, list tables turn into stacked rows: the first cell is the title,
+   the others show their column name from data-label. */
+@media (max-width: 767px) {
+  .table-stack, .table-stack tbody, .table-stack tr, .table-stack td { display: block; }
+  .table-stack thead { display: none; }
+  .table-stack tr { border-bottom: 1px solid var(--color-stone-200); padding: 12px 16px; }
+  .table-stack tbody tr:last-child { border-bottom: 0; }
+  .table.table-stack td { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; border: 0; padding: 3px 0; text-align: right; }
+  .table.table-stack td:first-child { font-size: 16px; font-weight: 600; text-align: left; }
+  .table.table-stack td[colspan] { display: block; text-align: left; }
+  .table.table-stack td[data-label]::before { content: attr(data-label); flex: none; color: var(--color-stone-500); font-size: 14px; font-weight: 400; }
+  .table.table-stack td.stack-hide, .table.table-stack td:empty { display: none; }
 }
